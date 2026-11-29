@@ -57,12 +57,14 @@ const DEFAULT_MODELS = {
   anthropic: 'claude-opus-5-5',
   openai: 'gpt-4o-mini',
   gemini: 'gemini-3.6-flash',
+  yandex: 'yandexgpt/latest',
 };
 
 const MAX_TOKENS = {
   anthropic: 64000,
   openai: 8192,
   gemini: 8192,
+  yandex: 8000,
 };
 
 const MEDIA_MODELS = {
@@ -116,8 +118,9 @@ function friendlyError(err, provider) {
   if (name === 'AbortError') return 'Соединение прервано.';
 
   if (
-    err instanceof Anthropic.AuthenticationError ||
-    /401|authentication|invalid x-api-key|incorrect api key/i.test(msg)
+    provider !== 'yandex' &&
+    (err instanceof Anthropic.AuthenticationError ||
+      /401|authentication|invalid x-api-key|incorrect api key/i.test(msg))
   ) {
     return 'Неверный API-ключ. Проверь его в файле .env';
   }
@@ -132,6 +135,12 @@ function friendlyError(err, provider) {
   }
   if (/400|invalid|not found|model/i.test(msg) && /gemini/i.test(provider)) {
     return 'Не удалось обратиться к Gemini: проверь название модели и ключ.';
+  }
+  if (provider === 'yandex' && /401|403|unauthorized|permission/i.test(msg)) {
+    return 'Yandex Cloud не принял ключ или у сервисного аккаунта нет роли ai.languageModels.user.';
+  }
+  if (provider === 'yandex' && /folder|modeluri|not found|400/i.test(msg)) {
+    return 'Проверь YANDEX_FOLDER_ID и выбранную модель YandexGPT.';
   }
   return msg || 'Неизвестная ошибка';
 }
@@ -281,6 +290,63 @@ async function streamGemini({ model, messages, system, temperature, maxTokens },
   }
 }
 
+async function streamYandex({ model, messages, system, temperature, maxTokens }, send, signal) {
+  const folderId = process.env.YANDEX_FOLDER_ID;
+  const modelName = model || DEFAULT_MODELS.yandex;
+  if (!/^(yandexgpt|yandexgpt-lite)\/(latest|rc)$/.test(modelName)) {
+    throw new Error('Для YandexGPT выбери модель из списка в настройках.');
+  }
+  if (messages.some((message) => message.images?.length)) {
+    throw new Error('Отправка изображений в чате пока доступна только через Gemini или Claude.');
+  }
+
+  const apiMessages = [];
+  if (system) apiMessages.push({ role: 'system', text: system });
+  for (const message of messages) {
+    apiMessages.push({
+      role: message.role === 'assistant' ? 'assistant' : 'user',
+      text: message.content || '',
+    });
+  }
+
+  const resp = await fetch('https://llm.api.cloud.yandex.net/foundationModels/v1/completion', {
+    method: 'POST',
+    signal,
+    headers: {
+      Authorization: `Api-Key ${process.env.YANDEX_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      modelUri: `gpt://${folderId}/${modelName}`,
+      completionOptions: {
+        stream: true,
+        temperature: Math.min(1, Math.max(0, typeof temperature === 'number' ? temperature : 0.6)),
+        maxTokens: String(Math.min(MAX_TOKENS.yandex, maxTokens || MAX_TOKENS.yandex)),
+      },
+      messages: apiMessages,
+    }),
+  });
+
+  if (!resp.ok) throw new Error(`Yandex Cloud: ${resp.status} ${await safeText(resp)}`);
+
+  let usage = null;
+  await readSSE(resp.body, (data) => {
+    const result = data.result || data;
+    const text = result.alternatives?.[0]?.message?.text;
+    if (typeof text === 'string') send({ delta: text });
+    if (result.usage) usage = result.usage;
+  });
+
+  if (usage) {
+    send({
+      usage: {
+        input: Number(usage.inputTextTokens) || 0,
+        output: Number(usage.completionTokens) || 0,
+      },
+    });
+  }
+}
+
 // Читает Server-Sent Events из тела ответа и вызывает onData для каждого JSON-события.
 async function readSSE(body, onData) {
   const reader = body.getReader();
@@ -335,12 +401,18 @@ async function handleChat(req, res) {
     anthropic: process.env.ANTHROPIC_API_KEY,
     openai: process.env.OPENAI_API_KEY,
     gemini: process.env.GOOGLE_API_KEY,
+    yandex: process.env.YANDEX_API_KEY && process.env.YANDEX_FOLDER_ID,
   };
 
   if (!keyMap[provider]) {
-    const names = { anthropic: 'Claude (ANTHROPIC_API_KEY)', openai: 'OpenAI (OPENAI_API_KEY)', gemini: 'Gemini (GOOGLE_API_KEY)' };
+    const names = {
+      anthropic: 'Claude (ANTHROPIC_API_KEY)',
+      openai: 'OpenAI (OPENAI_API_KEY)',
+      gemini: 'Gemini (GOOGLE_API_KEY)',
+      yandex: 'YandexGPT (YANDEX_API_KEY и YANDEX_FOLDER_ID)',
+    };
     return sendJson(res, 400, {
-      error: `Ключ для «${names[provider] || provider}» не задан. Добавь его в файл .env и перезапусти сервер.`,
+      error: `Настройки для «${names[provider] || provider}» не заданы. Добавь их на сервере и перезапусти его.`,
     });
   }
   if (!Array.isArray(messages) || messages.length === 0) {
@@ -372,6 +444,7 @@ async function handleChat(req, res) {
     if (provider === 'anthropic') await streamAnthropic(opts, send, abort.signal);
     else if (provider === 'openai') await streamOpenAI(opts, send, abort.signal);
     else if (provider === 'gemini') await streamGemini(opts, send, abort.signal);
+    else if (provider === 'yandex') await streamYandex(opts, send, abort.signal);
     else throw new Error('Неизвестный провайдер: ' + provider);
 
     send({ done: true });
@@ -572,6 +645,7 @@ async function handleRequest(req, res) {
         anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
         openai: Boolean(process.env.OPENAI_API_KEY),
         gemini: Boolean(process.env.GOOGLE_API_KEY),
+        yandex: Boolean(process.env.YANDEX_API_KEY && process.env.YANDEX_FOLDER_ID),
       },
       defaults: DEFAULT_MODELS,
     });

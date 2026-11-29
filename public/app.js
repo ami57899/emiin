@@ -10,6 +10,7 @@ const MEDIA_DB = 'emiin.media';
 const PROVIDERS = [
   { id: 'anthropic', name: 'Claude' },
   { id: 'gemini', name: 'Gemini' },
+  { id: 'yandex', name: 'ЯндексGPT' },
   { id: 'openai', name: 'OpenAI' },
 ];
 
@@ -29,6 +30,10 @@ const MODEL_OPTIONS = {
     'gemini-3.1-pro-preview',
     'gemini-2.5-pro',
     'gemini-2.5-flash',
+  ],
+  yandex: [
+    'yandexgpt/latest',
+    'yandexgpt-lite/latest',
   ],
   openai: [
     'gpt-4o-mini',

@@ -1,11 +1,11 @@
 {
-  "name": "ЭмИИн — личный ИИ-ассистент",
-  "short_name": "ЭмИИн",
-  "description": "Личный ИИ-ассистент на Claude, Gemini и OpenAI.",
+  "name": "Mansik — личный ИИ-ассистент",
+  "short_name": "Mansik",
+  "description": "Личный ИИ-ассистент с космическим характером.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b0b12",
-  "theme_color": "#0b0b12",
+  "background_color": "#071426",
+  "theme_color": "#071426",
   "icons": [
     {
       "src": "icon.svg",

@@ -1,4 +1,4 @@
-# Render Blueprint — конфигурация деплоя «ЭмИИн»
+# Render Blueprint — конфигурация деплоя Mansik
 # Render прочитает этот файл при подключении репозитория и
 # настроит сервис автоматически (кнопка "Blueprint" / "Web Service").
 services:

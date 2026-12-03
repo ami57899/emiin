@@ -1,5 +1,5 @@
 /* =============================================================
-   ЭмИИн — логика интерфейса
+   Mansik — логика интерфейса
    ============================================================= */
 
 'use strict';
@@ -57,11 +57,12 @@ const SUGGESTIONS = [
 const defaultSettings = {
   provider: 'anthropic',
   model: '',
-  system: 'Ты — ЭмИИн, дружелюбный и полезный помощник. Отвечай на русском языке, понятно и по делу.',
+  system: 'Ты — Mansik, дружелюбный и полезный помощник. Отвечай на русском языке, понятно и по делу.',
   temperature: 0.7,
   maxTokens: 8192,
   theme: 'dark',
 };
+const LEGACY_DEFAULT_SYSTEM = 'Ты — ЭмИИн, дружелюбный и полезный помощник. Отвечай на русском языке, понятно и по делу.';
 
 // ---------------------------------------------------------------
 //  Состояние
@@ -147,7 +148,7 @@ function applyTheme(choice) {
     : choice;
   document.documentElement.setAttribute('data-theme', t);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', t === 'dark' ? '#0b0b12' : '#f5f6fa');
+  if (meta) meta.setAttribute('content', t === 'dark' ? '#071426' : '#edf5ff');
 }
 
 // ---------------------------------------------------------------
@@ -221,7 +222,7 @@ function buildMessageEl(msg) {
     const avatar = document.createElement('img');
     avatar.className = 'msg-avatar';
     avatar.src = 'icon.svg';
-    avatar.alt = 'ЭмИИн';
+    avatar.alt = 'Mansik';
     wrap.appendChild(avatar);
   }
 
@@ -257,7 +258,7 @@ function buildMessageEl(msg) {
     const download = document.createElement('a');
     download.className = 'msg-tool';
     download.textContent = '⬇ Скачать';
-    download.download = msg.media.type === 'video' ? 'emiin-video.mp4' : 'emiin-image.png';
+    download.download = msg.media.type === 'video' ? 'mansik-video.mp4' : 'mansik-image.png';
     mediaBox.appendChild(download);
     bubble.appendChild(mediaBox);
 
@@ -323,8 +324,8 @@ function welcomeEl(anyProvider) {
   const w = document.createElement('div');
   w.className = 'welcome';
   w.innerHTML =
-    '<img src="icon.svg" class="welcome-logo" alt="ЭмИИн">' +
-    '<h1>Привет, я ЭмИИн</h1>' +
+    '<img src="icon.svg" class="welcome-logo" alt="Аватар Mansik: комета и звёзды">' +
+    '<h1>Привет, я Mansik</h1>' +
     '<p>Твой личный ИИ-ассистент. Задай вопрос, прикрепи фото или просто поболтай.</p>';
 
   const sug = document.createElement('div');
@@ -967,7 +968,7 @@ function bindComposerEvents() {
       ? 'Видео создаётся через Gemini и может расходовать платную квоту.'
       : mode === 'image'
         ? 'Фото создаётся через Gemini и может расходовать платную квоту.'
-        : 'ЭмИИн может ошибаться — проверяй важные сведения.';
+        : 'Mansik может ошибаться — проверяй важные сведения.';
     input.placeholder = mode === 'chat'
       ? 'Напиши сообщение…'
       : mode === 'image'
@@ -1048,6 +1049,10 @@ async function init() {
   }
   try {
     settings = { ...defaultSettings, ...JSON.parse(localStorage.getItem(LS.settings) || '{}') };
+    if (settings.system === LEGACY_DEFAULT_SYSTEM) {
+      settings.system = defaultSettings.system;
+      saveSettings();
+    }
   } catch {
     settings = { ...defaultSettings };
   }

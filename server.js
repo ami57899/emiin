@@ -1,5 +1,5 @@
 // =============================================================
-//  ЭмИИн — сервер личного ИИ-ассистента
+//  Mansik — сервер личного ИИ-ассистента
 //  Принимает сообщения из браузера и стримит ответы от одного из
 //  трёх движков: Claude (Anthropic), OpenAI (ChatGPT) или Google Gemini.
 //
@@ -743,7 +743,7 @@ async function handleRequest(req, res) {
 
   if (req.method === 'GET' && pathname === '/api/config') {
     return sendJson(res, 200, {
-      name: 'ЭмИИн',
+      name: 'Mansik',
       providers: {
         anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
         openai: Boolean(process.env.OPENAI_API_KEY),
@@ -799,7 +799,7 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log('============================================');
-  console.log('  ЭмИИн запущен!');
+  console.log('  Mansik запущен!');
   console.log(`  На этом компьютере:  http://localhost:${PORT}`);
   for (const ip of lanAddresses()) {
     console.log(`  На телефоне (в той же Wi-Fi сети):  http://${ip}:${PORT}`);

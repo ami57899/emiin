@@ -210,8 +210,22 @@ function speak(text) {
     .replace(/[#*_`>\[\]()~]/g, '')
     .slice(0, 2500);
   const u = new SpeechSynthesisUtterance(plain);
-  u.lang = 'ru-RU';
+  const voice = selectRussianVoice();
+  u.lang = voice ? voice.lang : 'ru-RU';
+  if (voice) u.voice = voice;
   speechSynthesis.speak(u);
+}
+
+function selectRussianVoice() {
+  const voices = speechSynthesis.getVoices()
+    .filter((voice) => /^ru(?:-|$)/i.test(voice.lang));
+  const score = (voice) =>
+    (/natural|neural|premium|enhanced/i.test(voice.name) ? 100 : 0) +
+    (voice.localService === false ? 20 : 0) +
+    (voice.lang.toLowerCase() === 'ru-ru' ? 10 : 0);
+
+  return voices.reduce((best, voice) =>
+    !best || score(voice) > score(best) ? voice : best, null);
 }
 
 function buildMessageEl(msg) {

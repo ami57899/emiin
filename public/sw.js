@@ -1,5 +1,5 @@
 // Service Worker Mansik — кэширует оболочку приложения для быстрой загрузки.
-const CACHE = 'mansik-v1';
+const CACHE = 'mansik-v2';
 const ASSETS = ['/', 'index.html', 'style.css', 'app.js', 'icon.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {

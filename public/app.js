@@ -61,6 +61,7 @@ const defaultSettings = {
   temperature: 0.7,
   maxTokens: 8192,
   theme: 'dark',
+  speechVoiceURI: '',
 };
 const LEGACY_DEFAULT_SYSTEM = 'Ты — ЭмИИн, дружелюбный и полезный помощник. Отвечай на русском языке, понятно и по делу.';
 
@@ -77,6 +78,8 @@ let streaming = false;
 let abortCtrl = null;
 let streamEl = null; // DOM-элемент, куда идёт потоковый текст
 let mediaDbPromise = null;
+let activeSpeechUtterance = null;
+const speechStopButtons = new Set();
 const generatedMediaUrls = new Set();
 
 // ---------------------------------------------------------------
@@ -204,21 +207,56 @@ function speak(text) {
     toast('Озвучивание не поддерживается этим браузером');
     return;
   }
-  speechSynthesis.cancel();
+  stopSpeaking();
   const plain = text
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/[#*_`>\[\]()~]/g, '')
     .slice(0, 2500);
+  if (!plain.trim()) return;
+
   const u = new SpeechSynthesisUtterance(plain);
   const voice = selectRussianVoice();
   u.lang = voice ? voice.lang : 'ru-RU';
   if (voice) u.voice = voice;
+  activeSpeechUtterance = u;
+  u.onend = u.onerror = () => {
+    if (activeSpeechUtterance === u) {
+      activeSpeechUtterance = null;
+      syncSpeechStopButtons();
+    }
+  };
+  syncSpeechStopButtons();
   speechSynthesis.speak(u);
 }
 
-function selectRussianVoice() {
-  const voices = speechSynthesis.getVoices()
+function stopSpeaking() {
+  if (!('speechSynthesis' in window)) return;
+  activeSpeechUtterance = null;
+  speechSynthesis.cancel();
+  syncSpeechStopButtons();
+}
+
+function syncSpeechStopButtons() {
+  for (const button of speechStopButtons) {
+    if (!button.isConnected) {
+      speechStopButtons.delete(button);
+      continue;
+    }
+    button.disabled = !activeSpeechUtterance;
+  }
+}
+
+function russianVoices() {
+  if (!('speechSynthesis' in window)) return [];
+  return speechSynthesis.getVoices()
     .filter((voice) => /^ru(?:-|$)/i.test(voice.lang));
+}
+
+function selectRussianVoice() {
+  const voices = russianVoices();
+  const chosen = voices.find((voice) => voice.voiceURI === settings.speechVoiceURI);
+  if (chosen) return chosen;
+
   const maleName = /(?:^|[\s_(,-])(?:male|masculine|man|pavel|dmitry|dmitrii|sergey|sergei|mikhail|ivan|alexey|aleksey|nikolai|nikolay|andrey|andrei|vladimir|viktor|oleg|anton|roman|maxim|maksim|павел|дмитрий|сергей|михаил|иван|алексей|николай|андрей|владимир|виктор|олег|антон|роман|максим)(?:$|[\s)_,-])|муж(?:ской|чина)/i;
   const maleVoices = voices.filter((voice) =>
     voice.gender?.toLowerCase() === 'male' || maleName.test(voice.name));
@@ -230,6 +268,34 @@ function selectRussianVoice() {
 
   return candidates.reduce((best, voice) =>
     !best || score(voice) > score(best) ? voice : best, null);
+}
+
+function renderSpeechVoiceOptions() {
+  const select = $('speechVoiceSelect');
+  if (!select) return;
+
+  select.replaceChildren();
+  const automatic = document.createElement('option');
+  automatic.value = '';
+  automatic.textContent = 'Автоматически — мужской, если доступен';
+  select.appendChild(automatic);
+
+  const voices = russianVoices().sort((a, b) =>
+    a.name.localeCompare(b.name, 'ru'));
+  for (const voice of voices) {
+    const option = document.createElement('option');
+    option.value = voice.voiceURI;
+    option.textContent = `${voice.name} (${voice.lang})`;
+    select.appendChild(option);
+  }
+
+  select.value = settings.speechVoiceURI || '';
+  if (select.value !== (settings.speechVoiceURI || '')) {
+    select.value = '';
+  }
+  $('speechVoiceHint').textContent = voices.length
+    ? 'Можно выбрать любой русский голос, установленный в браузере или системе.'
+    : 'Русские голоса не найдены. Добавь русский голос в настройках устройства.';
 }
 
 function buildMessageEl(msg) {
@@ -322,12 +388,17 @@ function buildMessageEl(msg) {
     const tools = document.createElement('div');
     tools.className = 'msg-tools';
     const speakBtn = makeToolBtn('🔊 Озвучить', () => speak(msg.content));
+    const stopBtn = makeToolBtn('⏹ Стоп', stopSpeaking);
+    stopBtn.disabled = !activeSpeechUtterance;
+    stopBtn.setAttribute('aria-label', 'Остановить озвучивание');
+    speechStopButtons.add(stopBtn);
     const copyBtn = makeToolBtn('⧉ Копировать', async () => {
       await copyText(msg.content);
       copyBtn.textContent = '✓ Скопировано';
       setTimeout(() => (copyBtn.textContent = '⧉ Копировать'), 1500);
     });
     tools.appendChild(speakBtn);
+    tools.appendChild(stopBtn);
     tools.appendChild(copyBtn);
     bubble.appendChild(tools);
   }
@@ -906,6 +977,7 @@ function markThemeActive() {
 function openSettings() {
   renderProviderTabs();
   renderModelList();
+  renderSpeechVoiceOptions();
   $('systemInput').value = settings.system;
   $('tempInput').value = settings.temperature;
   $('tempVal').textContent = settings.temperature;
@@ -919,6 +991,15 @@ function closeSettings() {
 }
 
 function bindSettingsEvents() {
+  $('speechVoiceSelect').addEventListener('change', () => {
+    settings.speechVoiceURI = $('speechVoiceSelect').value;
+    saveSettings();
+  });
+  $('testSpeechBtn').addEventListener('click', () => speak('Привет! Это голос Mansik.'));
+  if ('speechSynthesis' in window) {
+    speechSynthesis.addEventListener('voiceschanged', renderSpeechVoiceOptions);
+  }
+
   $('modelInput').addEventListener('input', () => {
     settings.model = $('modelInput').value.trim();
     saveSettings();

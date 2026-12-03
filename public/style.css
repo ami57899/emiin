@@ -422,6 +422,13 @@ body {
 .msg-tool:hover {
   color: var(--text);
 }
+.msg-tool:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.msg-tool:disabled:hover {
+  color: var(--text-dim);
+}
 .msg-bubble.err {
   border-color: var(--danger);
 }
@@ -714,7 +721,8 @@ a.msg-tool {
 }
 .field input[type="text"],
 .field input[type="number"],
-.field textarea {
+.field textarea,
+.field select {
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -726,7 +734,8 @@ a.msg-tool {
   width: 100%;
 }
 .field input:focus,
-.field textarea:focus {
+.field textarea:focus,
+.field select:focus {
   border-color: var(--accent);
 }
 .field input[type="range"] {

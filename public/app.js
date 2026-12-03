@@ -219,12 +219,16 @@ function speak(text) {
 function selectRussianVoice() {
   const voices = speechSynthesis.getVoices()
     .filter((voice) => /^ru(?:-|$)/i.test(voice.lang));
+  const maleName = /(?:^|[\s_(,-])(?:male|masculine|man|pavel|dmitry|dmitrii|sergey|sergei|mikhail|ivan|alexey|aleksey|nikolai|nikolay|andrey|andrei|vladimir|viktor|oleg|anton|roman|maxim|maksim|павел|дмитрий|сергей|михаил|иван|алексей|николай|андрей|владимир|виктор|олег|антон|роман|максим)(?:$|[\s)_,-])|муж(?:ской|чина)/i;
+  const maleVoices = voices.filter((voice) =>
+    voice.gender?.toLowerCase() === 'male' || maleName.test(voice.name));
+  const candidates = maleVoices.length ? maleVoices : voices;
   const score = (voice) =>
     (/natural|neural|premium|enhanced/i.test(voice.name) ? 100 : 0) +
     (voice.localService === false ? 20 : 0) +
     (voice.lang.toLowerCase() === 'ru-ru' ? 10 : 0);
 
-  return voices.reduce((best, voice) =>
+  return candidates.reduce((best, voice) =>
     !best || score(voice) > score(best) ? voice : best, null);
 }
 

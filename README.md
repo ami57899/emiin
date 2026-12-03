@@ -1,6 +1,6 @@
 # ЭмИИн — личный ИИ-ассистент
 
-ЭмИИн — это твой собственный ИИ-помощник, который работает в браузере на компьютере и на телефоне, как ChatGPT или Gemini. Внутри можно выбрать **Claude**, **Gemini**, **ЯндексGPT** или **OpenAI**.
+ЭмИИн — это твой собственный ИИ-помощник, который работает в браузере на компьютере и на телефоне, как ChatGPT или Gemini. Внутри можно выбрать **Claude**, **Gemini**, **Groq**, **ЯндексGPT** или **OpenAI**.
 
 ## Что умеет
 
@@ -30,6 +30,12 @@
 1. Зайди на https://aistudio.google.com/apikey и войди в Google-аккаунт.
 2. Нажми **Create API key** (создать ключ), выбери проект, если попросит.
 3. Скопируй строку ключа (начинается с `AIza...`).
+
+### Groq — модели с бесплатными лимитами
+
+1. Создай аккаунт в [Groq Console](https://console.groq.com/).
+2. Открой раздел API Keys и создай ключ.
+3. Сохрани ключ как `GROQ_API_KEY`. В ЭмИИн по умолчанию используется `openai/gpt-oss-120b`.
 
 ### OpenAI (ChatGPT)
 
@@ -71,6 +77,7 @@
 ANTHROPIC_API_KEY=sk-ant-...      ← Claude
 OPENAI_API_KEY=sk-...             ← OpenAI
 GOOGLE_API_KEY=AIza...            ← Gemini
+GROQ_API_KEY=gsk_...              ← Groq
 YANDEX_API_KEY=...                ← ЯндексGPT
 YANDEX_FOLDER_ID=...              ← ID каталога Yandex Cloud
 ```

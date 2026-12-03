@@ -10,6 +10,7 @@ const MEDIA_DB = 'emiin.media';
 const PROVIDERS = [
   { id: 'anthropic', name: 'Claude' },
   { id: 'gemini', name: 'Gemini' },
+  { id: 'groq', name: 'Groq' },
   { id: 'yandex', name: 'ЯндексGPT' },
   { id: 'openai', name: 'OpenAI' },
 ];
@@ -43,6 +44,7 @@ const MODEL_OPTIONS = {
     'gpt-4.1-mini',
     'o4-mini',
   ],
+  groq: ['openai/gpt-oss-120b'],
 };
 
 const SUGGESTIONS = [

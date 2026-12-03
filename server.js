@@ -57,6 +57,7 @@ const DEFAULT_MODELS = {
   anthropic: 'claude-opus-5-5',
   openai: 'gpt-4o-mini',
   gemini: 'gemini-3.6-flash',
+  groq: 'openai/gpt-oss-120b',
   yandex: 'deepseek-v4.1-flash/latest',
 };
 
@@ -64,6 +65,7 @@ const MAX_TOKENS = {
   anthropic: 64000,
   openai: 8192,
   gemini: 8192,
+  groq: 8192,
   yandex: 8000,
 };
 
@@ -240,6 +242,42 @@ async function streamOpenAI({ model, messages, system, temperature, maxTokens },
   });
 
   if (!resp.ok) throw new Error(`OpenAI: ${resp.status} ${await safeText(resp)}`);
+
+  let usage = null;
+  await readSSE(resp.body, (data) => {
+    if (data.usage) usage = data.usage;
+    const delta = data.choices?.[0]?.delta?.content;
+    if (typeof delta === 'string') send({ delta });
+  });
+  if (usage) send({ usage: { input: usage.prompt_tokens, output: usage.completion_tokens } });
+}
+
+async function streamGroq({ model, messages, system, temperature, maxTokens }, send, signal) {
+  if (messages.some((message) => message.images?.length)) {
+    throw new Error('Отправка изображений через Groq пока не поддерживается.');
+  }
+
+  const apiMessages = [];
+  if (system) apiMessages.push({ role: 'system', content: system });
+  for (const message of messages) apiMessages.push(toOpenAIMessage(message));
+
+  const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    signal,
+    headers: {
+      Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: model || DEFAULT_MODELS.groq,
+      messages: apiMessages,
+      temperature: typeof temperature === 'number' ? temperature : 0.7,
+      max_tokens: Math.min(MAX_TOKENS.groq, maxTokens || MAX_TOKENS.groq),
+      stream: true,
+    }),
+  });
+
+  if (!resp.ok) throw new Error(`Groq: ${resp.status} ${await safeText(resp)}`);
 
   let usage = null;
   await readSSE(resp.body, (data) => {
@@ -463,6 +501,7 @@ async function handleChat(req, res) {
     anthropic: process.env.ANTHROPIC_API_KEY,
     openai: process.env.OPENAI_API_KEY,
     gemini: process.env.GOOGLE_API_KEY,
+    groq: process.env.GROQ_API_KEY,
     yandex: process.env.YANDEX_API_KEY && process.env.YANDEX_FOLDER_ID,
   };
 
@@ -471,6 +510,7 @@ async function handleChat(req, res) {
       anthropic: 'Claude (ANTHROPIC_API_KEY)',
       openai: 'OpenAI (OPENAI_API_KEY)',
       gemini: 'Gemini (GOOGLE_API_KEY)',
+      groq: 'Groq (GROQ_API_KEY)',
       yandex: 'YandexGPT (YANDEX_API_KEY и YANDEX_FOLDER_ID)',
     };
     return sendJson(res, 400, {
@@ -506,6 +546,7 @@ async function handleChat(req, res) {
     if (provider === 'anthropic') await streamAnthropic(opts, send, abort.signal);
     else if (provider === 'openai') await streamOpenAI(opts, send, abort.signal);
     else if (provider === 'gemini') await streamGemini(opts, send, abort.signal);
+    else if (provider === 'groq') await streamGroq(opts, send, abort.signal);
     else if (provider === 'yandex') await streamYandex(opts, send, abort.signal);
     else throw new Error('Неизвестный провайдер: ' + provider);
 
@@ -707,6 +748,7 @@ async function handleRequest(req, res) {
         anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
         openai: Boolean(process.env.OPENAI_API_KEY),
         gemini: Boolean(process.env.GOOGLE_API_KEY),
+        groq: Boolean(process.env.GROQ_API_KEY),
         yandex: Boolean(process.env.YANDEX_API_KEY && process.env.YANDEX_FOLDER_ID),
       },
       defaults: DEFAULT_MODELS,

@@ -34,6 +34,7 @@ const MODEL_OPTIONS = {
   yandex: [
     'yandexgpt/latest',
     'yandexgpt-lite/latest',
+    'deepseek-v4.1-flash/latest',
   ],
   openai: [
     'gpt-4o-mini',

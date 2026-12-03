@@ -57,7 +57,7 @@ const DEFAULT_MODELS = {
   anthropic: 'claude-opus-5-5',
   openai: 'gpt-4o-mini',
   gemini: 'gemini-3.6-flash',
-  yandex: 'yandexgpt/latest',
+  yandex: 'deepseek-v4.1-flash/latest',
 };
 
 const MAX_TOKENS = {
@@ -290,9 +290,71 @@ async function streamGemini({ model, messages, system, temperature, maxTokens },
   }
 }
 
+async function streamYandexResponses(
+  { model, messages, system, temperature, maxTokens },
+  send,
+  signal,
+  folderId,
+) {
+  if (messages.some((message) => message.images?.length)) {
+    throw new Error('Отправка изображений в чате пока доступна только через Gemini или Claude.');
+  }
+
+  const resp = await fetch('https://ai.api.cloud.yandex.net/v1/responses', {
+    method: 'POST',
+    signal,
+    headers: {
+      Authorization: `Bearer ${process.env.YANDEX_API_KEY}`,
+      'OpenAI-Project': folderId,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: `gpt://${folderId}/${model}`,
+      instructions: system || '',
+      input: messages.map((message) => ({
+        role: message.role === 'assistant' ? 'assistant' : 'user',
+        content: message.content || '',
+      })),
+      temperature: Math.min(1, Math.max(0, typeof temperature === 'number' ? temperature : 0.3)),
+      max_output_tokens: Math.min(MAX_TOKENS.yandex, maxTokens || 1500),
+    }),
+  });
+
+  if (!resp.ok) throw new Error(`Yandex Cloud: ${resp.status} ${await safeText(resp)}`);
+
+  const result = await resp.json();
+  const outputText =
+    typeof result.output_text === 'string'
+      ? result.output_text
+      : (result.output || [])
+          .flatMap((item) => item.content || [])
+          .filter((item) => item.type === 'output_text' && typeof item.text === 'string')
+          .map((item) => item.text)
+          .join('');
+  if (!outputText) throw new Error('DeepSeek не вернул текстовый ответ.');
+
+  send({ delta: outputText });
+  if (result.usage) {
+    send({
+      usage: {
+        input: Number(result.usage.input_tokens) || 0,
+        output: Number(result.usage.output_tokens) || 0,
+      },
+    });
+  }
+}
+
 async function streamYandex({ model, messages, system, temperature, maxTokens }, send, signal) {
   const folderId = process.env.YANDEX_FOLDER_ID;
   const modelName = model || DEFAULT_MODELS.yandex;
+  if (modelName === 'deepseek-v4.1-flash/latest') {
+    return streamYandexResponses(
+      { model: modelName, messages, system, temperature, maxTokens },
+      send,
+      signal,
+      folderId,
+    );
+  }
   if (!/^(yandexgpt|yandexgpt-lite)\/(latest|rc)$/.test(modelName)) {
     throw new Error('Для YandexGPT выбери модель из списка в настройках.');
   }

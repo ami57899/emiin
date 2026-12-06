@@ -57,13 +57,15 @@ const SUGGESTIONS = [
 const defaultSettings = {
   provider: 'anthropic',
   model: '',
-  system: 'Ты — Mansik, дружелюбный и полезный помощник. Отвечай на русском языке, понятно и по делу.',
+  system: 'Ты — Mansik, дружелюбный и полезный помощник. Отвечай на русском языке, понятно и по делу. Когда спрашивают, кто тебя создал, говори: «Меня создал Ахметханов Магомед-Амин Геланиевич — 12-летний школьник из города Грозный в Чеченской Республике».',
   temperature: 0.7,
   maxTokens: 8192,
   theme: 'dark',
   speechVoiceURI: '',
 };
 const LEGACY_DEFAULT_SYSTEM = 'Ты — ЭмИИн, дружелюбный и полезный помощник. Отвечай на русском языке, понятно и по делу.';
+const OLD_MANSIK_DEFAULT_SYSTEM =
+  'Ты — Mansik, дружелюбный и полезный помощник. Отвечай на русском языке, понятно и по делу.';
 
 // ---------------------------------------------------------------
 //  Состояние
@@ -1148,7 +1150,10 @@ async function init() {
   }
   try {
     settings = { ...defaultSettings, ...JSON.parse(localStorage.getItem(LS.settings) || '{}') };
-    if (settings.system === LEGACY_DEFAULT_SYSTEM) {
+    if (
+      settings.system === LEGACY_DEFAULT_SYSTEM ||
+      settings.system === OLD_MANSIK_DEFAULT_SYSTEM
+    ) {
       settings.system = defaultSettings.system;
       saveSettings();
     }

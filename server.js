@@ -74,6 +74,11 @@ const MEDIA_MODELS = {
   video: 'gemini-omni-1.2-flash',
 };
 
+const CREATOR_CONTEXT =
+  'Факт о создателе Mansik: создателем является Ахметханов Магомед-Амин Геланиевич. ' +
+  'Ему 12 лет, он школьник из города Грозный в Чеченской Республике. ' +
+  'Если тебя спрашивают, кто создал Mansik, отвечай именно так.';
+
 // ---------------------------------------------------------------
 //  Вспомогательные функции
 // ---------------------------------------------------------------
@@ -496,6 +501,7 @@ async function handleChat(req, res) {
   }
 
   const { provider, model, messages = [], system, temperature, maxTokens } = body;
+  const systemWithCreator = [system, CREATOR_CONTEXT].filter(Boolean).join('\n\n');
 
   const keyMap = {
     anthropic: process.env.ANTHROPIC_API_KEY,
@@ -542,7 +548,7 @@ async function handleChat(req, res) {
   req.on('close', () => abort.abort());
 
   try {
-    const opts = { model, messages, system, temperature, maxTokens };
+    const opts = { model, messages, system: systemWithCreator, temperature, maxTokens };
     if (provider === 'anthropic') await streamAnthropic(opts, send, abort.signal);
     else if (provider === 'openai') await streamOpenAI(opts, send, abort.signal);
     else if (provider === 'gemini') await streamGemini(opts, send, abort.signal);

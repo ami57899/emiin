@@ -79,6 +79,17 @@
             <div class="sidebar-section-heading"><h2 id="peopleListTitle">ЛИЧНЫЕ ЧАТЫ</h2></div>
             <div class="people-list" id="peopleList" aria-label="Личные переписки"></div>
           </section>
+          <details class="sidebar-section products-section">
+            <summary class="products-summary">
+              <span>НАШИ ПРОДУКТЫ</span>
+              <span class="products-chevron" aria-hidden="true">⌄</span>
+            </summary>
+            <a class="product-link" href="https://emiin.onrender.com/" target="_blank" rel="noopener noreferrer">
+              <span class="product-icon" aria-hidden="true">M</span>
+              <span class="product-copy"><strong>Mansik</strong><span>Открыть сайт</span></span>
+              <span class="product-arrow" aria-hidden="true">↗</span>
+            </a>
+          </details>
         </div>
         <p class="sidebar-note">Ищи человека по точному имени пользователя.</p>
       </aside>
@@ -104,6 +115,8 @@
 
         <div class="message-list" id="messageList" aria-live="polite" aria-label="Сообщения" hidden></div>
         <form class="composer" id="messageForm" hidden>
+          <input class="sr-only" id="attachmentInput" type="file" aria-label="Выбери фото, видео или документ" accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.webm,.mov,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.rtf,.odt,.ods,.odp">
+          <button class="icon-button attachment-button" id="attachmentButton" type="button" aria-label="Прикрепить фото, видео или документ" title="Прикрепить файл">📎</button>
           <div class="sticker-control">
             <button class="icon-button sticker-toggle" id="stickerToggle" type="button" aria-label="Открыть стикеры" title="Стикеры" aria-expanded="false">☺</button>
             <div class="sticker-picker" id="stickerPicker" role="group" aria-label="Выбери стикер" hidden></div>

@@ -413,3 +413,96 @@ begin
   end if;
 end
 $$;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'chatman-attachments',
+  'chatman-attachments',
+  false,
+  26214400,
+  array[
+    'image/jpeg', 'image/png', 'image/gif', 'image/webp',
+    'video/mp4', 'video/webm', 'video/quicktime',
+    'application/pdf', 'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-powerpoint',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'text/plain', 'text/csv', 'application/rtf',
+    'application/vnd.oasis.opendocument.text',
+    'application/vnd.oasis.opendocument.spreadsheet',
+    'application/vnd.oasis.opendocument.presentation'
+  ]
+)
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "ChatMan participants can read attachments" on storage.objects;
+create policy "ChatMan participants can read attachments"
+  on storage.objects for select to authenticated
+  using (
+    bucket_id = 'chatman-attachments'
+    and case
+      when name ~ '^g/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+        public.is_chat_group_member(split_part(name, '/', 2)::uuid)
+        and exists (
+          select 1 from public.group_messages message
+          where message.group_id = split_part(name, '/', 2)::uuid
+            and strpos(message.body, storage.objects.name) > 0
+        )
+      when name ~ '^d/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+        auth.uid()::text in (
+          split_part(name, '/', 2),
+          split_part(name, '/', 3)
+        )
+        and exists (
+          select 1 from public.messages message
+          where ((
+              message.sender_id = split_part(name, '/', 2)::uuid
+              and message.recipient_id = split_part(name, '/', 3)::uuid
+            ) or (
+              message.sender_id = split_part(name, '/', 3)::uuid
+              and message.recipient_id = split_part(name, '/', 2)::uuid
+            ))
+            and strpos(message.body, storage.objects.name) > 0
+        )
+      else false
+    end
+  );
+
+drop policy if exists "ChatMan users can upload attachments" on storage.objects;
+create policy "ChatMan users can upload attachments"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'chatman-attachments'
+    and case
+      when name ~ '^g/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+        split_part(name, '/', 3) = auth.uid()::text
+        and public.is_chat_group_member(split_part(name, '/', 2)::uuid)
+      when name ~ '^d/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+        split_part(name, '/', 2) = auth.uid()::text
+        and exists (
+          select 1 from public.profiles profile
+          where profile.id = split_part(name, '/', 3)::uuid
+            and profile.id <> auth.uid()
+        )
+      else false
+    end
+  );
+
+drop policy if exists "ChatMan users can remove their own pending attachments" on storage.objects;
+create policy "ChatMan users can remove their own pending attachments"
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'chatman-attachments'
+    and case
+      when name ~ '^g/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+        split_part(name, '/', 3) = auth.uid()::text
+      when name ~ '^d/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+        split_part(name, '/', 2) = auth.uid()::text
+      else false
+    end
+  );

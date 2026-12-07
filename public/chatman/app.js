@@ -20,6 +20,31 @@ const STICKERS = [
   { id: 'ok', emoji: '👌', label: 'Хорошо' },
 ];
 const STICKER_BY_ID = new Map(STICKERS.map((sticker) => [sticker.id, sticker]));
+const ATTACHMENT_BUCKET = 'chatman-attachments';
+const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+const ATTACHMENT_MIME_BY_EXTENSION = new Map([
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.png', 'image/png'],
+  ['.gif', 'image/gif'],
+  ['.webp', 'image/webp'],
+  ['.mp4', 'video/mp4'],
+  ['.webm', 'video/webm'],
+  ['.mov', 'video/quicktime'],
+  ['.pdf', 'application/pdf'],
+  ['.doc', 'application/msword'],
+  ['.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  ['.xls', 'application/vnd.ms-excel'],
+  ['.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  ['.ppt', 'application/vnd.ms-powerpoint'],
+  ['.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+  ['.txt', 'text/plain'],
+  ['.csv', 'text/csv'],
+  ['.rtf', 'application/rtf'],
+  ['.odt', 'application/vnd.oasis.opendocument.text'],
+  ['.ods', 'application/vnd.oasis.opendocument.spreadsheet'],
+  ['.odp', 'application/vnd.oasis.opendocument.presentation'],
+]);
 const state = {
   client: null,
   user: null,
@@ -69,6 +94,7 @@ function setBusy(isBusy) {
   $('authSubmit').disabled = isBusy;
   $('authSubmit').textContent = isBusy ? 'Подожди…' : state.authMode === 'signup' ? 'Создать аккаунт' : 'Войти';
   $('sendButton').disabled = isBusy;
+  $('attachmentButton').disabled = isBusy;
   $('stickerToggle').disabled = isBusy;
 }
 
@@ -85,6 +111,9 @@ function setAuthMode(mode) {
 
 function safeErrorMessage(error) {
   const text = errorText(error);
+  if (/bucket not found|row-level security policy/i.test(text)) {
+    return 'Хранилище вложений не настроено. Выполни обновлённый SQL из public/chatman/schema.sql в Supabase.';
+  }
   if (/relation .* does not exist|schema cache/i.test(text)) {
     return 'Таблицы ChatMan ещё не созданы. Выполни SQL из public/chatman/schema.sql в Supabase SQL Editor.';
   }
@@ -139,12 +168,46 @@ function stickerFromBody(body) {
   return STICKER_BY_ID.get(body.slice('sticker:'.length)) || null;
 }
 
+function attachmentFromBody(body) {
+  if (typeof body !== 'string' || !body.startsWith('attachment:')) return null;
+  try {
+    const attachment = JSON.parse(body.slice('attachment:'.length));
+    const pathPattern = /^[dg]\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    if (
+      !attachment
+      || typeof attachment.name !== 'string'
+      || !attachment.name
+      || attachment.name.length > 180
+      || typeof attachment.path !== 'string'
+      || !pathPattern.test(attachment.path)
+      || typeof attachment.mimeType !== 'string'
+      || ATTACHMENT_MIME_BY_EXTENSION.get(`.${attachment.name.split('.').pop().toLowerCase()}`) !== attachment.mimeType
+      || !Number.isSafeInteger(attachment.size)
+      || attachment.size < 1
+      || attachment.size > MAX_ATTACHMENT_BYTES
+    ) return null;
+    return attachment;
+  } catch {
+    return null;
+  }
+}
+
 function messagePreview(body) {
   const sticker = stickerFromBody(body);
-  return sticker ? `Стикер ${sticker.emoji}` : body;
+  if (sticker) return `Стикер ${sticker.emoji}`;
+  const attachment = attachmentFromBody(body);
+  if (!attachment) return body;
+  if (attachment.mimeType.startsWith('image/')) return `Фото: ${attachment.name}`;
+  if (attachment.mimeType.startsWith('video/')) return `Видео: ${attachment.name}`;
+  return `Документ: ${attachment.name}`;
 }
 
 function appendMessageBody(bubble, body) {
+  const attachment = attachmentFromBody(body);
+  if (attachment) {
+    appendAttachmentBody(bubble, attachment);
+    return;
+  }
   const sticker = stickerFromBody(body);
   if (sticker) {
     bubble.classList.add('sticker-bubble');
@@ -160,6 +223,74 @@ function appendMessageBody(bubble, body) {
   text.className = 'message-text';
   text.textContent = body;
   bubble.append(text);
+}
+
+function appendAttachmentBody(bubble, attachment) {
+  const card = document.createElement('div');
+  card.className = 'attachment-card';
+  const isImage = attachment.mimeType.startsWith('image/');
+  const isVideo = attachment.mimeType.startsWith('video/');
+  let media;
+  let link;
+  if (isImage) {
+    media = document.createElement('img');
+    media.className = 'attachment-preview';
+    media.alt = attachment.name;
+    media.loading = 'lazy';
+    card.append(media);
+  } else if (isVideo) {
+    media = document.createElement('video');
+    media.className = 'attachment-preview attachment-video';
+    media.controls = true;
+    media.preload = 'metadata';
+    media.playsInline = true;
+    card.append(media);
+  } else {
+    link = document.createElement('a');
+    link.className = 'attachment-file-link';
+    link.setAttribute('aria-disabled', 'true');
+    link.tabIndex = -1;
+    const icon = document.createElement('span');
+    icon.className = 'attachment-file-icon';
+    icon.textContent = '📄';
+    const name = document.createElement('span');
+    name.textContent = attachment.name;
+    link.append(icon, name);
+    card.append(link);
+  }
+  const status = document.createElement('span');
+  status.className = 'attachment-error';
+  status.textContent = 'Загружаем вложение…';
+  if (media) {
+    media.addEventListener('error', () => {
+      status.textContent = 'Не удалось открыть вложение.';
+      status.hidden = false;
+    });
+  }
+  card.append(status);
+  bubble.append(card);
+  loadAttachmentContent(attachment, media, link, status);
+}
+
+async function loadAttachmentContent(attachment, media, link, status) {
+  try {
+    const isMedia = Boolean(media);
+    const { data, error } = await state.client.storage
+      .from(ATTACHMENT_BUCKET)
+      .createSignedUrl(attachment.path, 3600, isMedia ? {} : { download: attachment.name });
+    if (error) throw error;
+    if (media) media.src = data.signedUrl;
+    if (link) {
+      link.href = data.signedUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.removeAttribute('aria-disabled');
+      link.tabIndex = 0;
+    }
+    status.hidden = true;
+  } catch (error) {
+    status.textContent = safeErrorMessage(error);
+  }
 }
 
 async function initialize() {
@@ -881,6 +1012,92 @@ async function sendSticker(stickerId) {
   await sendChatBody(`sticker:${stickerId}`);
 }
 
+async function sendAttachment(file) {
+  if ((!state.activePerson && !state.activeGroup) || state.busy) return;
+  const extension = `.${file.name.split('.').pop().toLowerCase()}`;
+  const mimeType = ATTACHMENT_MIME_BY_EXTENSION.get(extension);
+  if (!mimeType) {
+    showToast('Этот тип файла не поддерживается. Выбери фото, видео или документ.');
+    return;
+  }
+  if (file.size < 1 || file.size > MAX_ATTACHMENT_BYTES) {
+    showToast('Размер файла должен быть не больше 25 МБ.');
+    return;
+  }
+  if (file.name.length > 180) {
+    showToast('Имя файла слишком длинное. Переименуй его и попробуй снова.');
+    return;
+  }
+
+  const targetGroup = state.activeGroup;
+  const targetPerson = state.activePerson;
+  const path = targetGroup
+    ? `g/${targetGroup.id}/${state.user.id}/${crypto.randomUUID()}`
+    : `d/${state.user.id}/${targetPerson.id}/${crypto.randomUUID()}`;
+  const body = `attachment:${JSON.stringify({
+    path,
+    name: file.name,
+    mimeType,
+    size: file.size,
+  })}`;
+
+  setBusy(true);
+  let uploadedPath = null;
+  let result;
+  try {
+    const upload = await state.client.storage.from(ATTACHMENT_BUCKET).upload(path, file, {
+      cacheControl: '3600',
+      contentType: mimeType,
+      upsert: false,
+    });
+    if (upload.error) throw upload.error;
+    uploadedPath = path;
+    result = targetGroup
+      ? await state.client.from('group_messages')
+        .insert({ group_id: targetGroup.id, sender_id: state.user.id, body })
+        .select('id, group_id, sender_id, body, created_at')
+        .single()
+      : await state.client.from('messages')
+        .insert({ sender_id: state.user.id, recipient_id: targetPerson.id, body })
+        .select('id, sender_id, recipient_id, body, created_at')
+        .single();
+  } catch (error) {
+    showToast(uploadedPath
+      ? `Файл загружен, но отправка сообщения не подтверждена: ${safeErrorMessage(error)}`
+      : safeErrorMessage(error));
+    return;
+  } finally {
+    setBusy(false);
+  }
+
+  if (result.error) {
+    let cleanupError = null;
+    try {
+      const cleanup = await state.client.storage.from(ATTACHMENT_BUCKET).remove([path]);
+      cleanupError = cleanup.error;
+    } catch (error) {
+      cleanupError = error;
+    }
+    showToast(cleanupError
+      ? `${safeErrorMessage(result.error)} Не удалось удалить загруженный файл: ${safeErrorMessage(cleanupError)}`
+      : safeErrorMessage(result.error));
+    return;
+  }
+
+  if (targetGroup) {
+    const group = state.groups.get(targetGroup.id);
+    if (group) group.lastMessage = result.data;
+    if (state.activeGroup && state.activeGroup.id === targetGroup.id) appendGroupMessage(result.data);
+    renderGroups();
+  } else {
+    const person = state.people.get(targetPerson.id) || targetPerson;
+    state.people.set(targetPerson.id, { ...person, lastMessage: result.data });
+    renderPeople();
+    if (state.activePerson && state.activePerson.id === targetPerson.id) appendMessage(result.data);
+  }
+  showToast('Вложение отправлено.');
+}
+
 async function sendChatBody(body) {
   if ((!state.activePerson && !state.activeGroup) || state.busy) return;
   if (!body) return;
@@ -1206,6 +1423,13 @@ function bindEvents() {
     if (event.target === $('contactSettingsModal')) closeContactSettings();
   });
   $('stickerToggle').addEventListener('click', toggleStickerPicker);
+  $('attachmentButton').addEventListener('click', () => $('attachmentInput').click());
+  $('attachmentInput').addEventListener('change', (event) => {
+    const input = event.currentTarget;
+    const file = input.files[0];
+    input.value = '';
+    if (file) sendAttachment(file).catch((error) => showToast(safeErrorMessage(error)));
+  });
   $('authModeButton').addEventListener('click', () => setAuthMode(state.authMode === 'login' ? 'signup' : 'login'));
   $('searchForm').addEventListener('submit', searchPerson);
   $('messageForm').addEventListener('submit', sendMessage);

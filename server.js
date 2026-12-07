@@ -40,8 +40,11 @@ loadEnv();
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const RENDER_PUBLIC_ORIGIN = process.env.RENDER_EXTERNAL_HOSTNAME
+  ? `https://${process.env.RENDER_EXTERNAL_HOSTNAME}`
+  : `http://localhost:${PORT}`;
 const CHATMAN_PUBLIC_ORIGIN = new URL(
-  process.env.CHATMAN_PUBLIC_URL || 'https://chatman-iadf.onrender.com',
+  process.env.CHATMAN_PUBLIC_URL || RENDER_PUBLIC_ORIGIN,
 ).origin;
 
 const MIME = {
@@ -754,25 +757,28 @@ function serveStatic(res, pathname) {
 async function handleRequest(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
+  const chatmanOnly = process.env.CHATMAN_ONLY === 'true';
 
-  if (process.env.CHATMAN_ONLY === 'true' && req.method === 'GET') {
-    if (pathname === '/robots.txt') {
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-      return res.end(
-        `User-agent: *\nAllow: /chatman/\nSitemap: ${CHATMAN_PUBLIC_ORIGIN}/sitemap.xml\n`,
-      );
-    }
-    if (pathname === '/sitemap.xml') {
-      res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' });
-      return res.end(
-        `<?xml version="1.0" encoding="UTF-8"?>\n` +
-          `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
-          `<url><loc>${CHATMAN_PUBLIC_ORIGIN}/chatman/</loc></url></urlset>`,
-      );
-    }
+  if (req.method === 'GET' && pathname === '/robots.txt') {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    const allowedPath = chatmanOnly ? '/chatman/' : '/';
+    return res.end(
+      `User-agent: *\nAllow: ${allowedPath}\nSitemap: ${CHATMAN_PUBLIC_ORIGIN}/sitemap.xml\n`,
+    );
+  }
+  if (req.method === 'GET' && pathname === '/sitemap.xml') {
+    res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' });
+    const pages = chatmanOnly
+      ? [`${CHATMAN_PUBLIC_ORIGIN}/chatman/`]
+      : [`${RENDER_PUBLIC_ORIGIN}/`, `${CHATMAN_PUBLIC_ORIGIN}/chatman/`];
+    const entries = pages.map((page) => `<url><loc>${page}</loc></url>`).join('');
+    return res.end(
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries}</urlset>`,
+    );
   }
 
-  if (process.env.CHATMAN_ONLY === 'true') {
+  if (chatmanOnly) {
     if (pathname === '/') {
       res.writeHead(302, { Location: '/chatman/' });
       return res.end();

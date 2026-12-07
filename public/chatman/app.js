@@ -6,7 +6,11 @@ const state = {
   user: null,
   profile: null,
   activePerson: null,
+  activeGroup: null,
   people: new Map(),
+  groups: new Map(),
+  selectedMembers: new Map(),
+  pendingInvite: null,
   channel: null,
   authMode: 'login',
   busy: false,
@@ -33,6 +37,9 @@ function errorText(error) {
   if (/email not confirmed/i.test(message)) return 'Сначала подтверди email по ссылке из письма.';
   if (/user already registered/i.test(message)) return 'Этот email уже зарегистрирован — войди в аккаунт.';
   if (/username/i.test(message) && /duplicate|unique/i.test(message)) return 'Это имя уже занято. Выбери другое.';
+  if (/invalid or expired invite link/i.test(message)) return 'Ссылка-приглашение недействительна или устарела.';
+  if (/group name must contain/i.test(message)) return 'Название группы должно быть длиной от 1 до 60 символов.';
+  if (/at most 25 members/i.test(message)) return 'В группе может быть не больше 25 участников.';
   if (/failed to fetch|network/i.test(message)) return 'Нет связи с сервером. Проверь интернет и настройки Supabase.';
   return message;
 }
@@ -68,6 +75,14 @@ function validateUsername(value) {
 }
 
 async function initialize() {
+  const pageUrl = new URL(window.location.href);
+  const inviteToken = pageUrl.searchParams.get('invite');
+  if (inviteToken && /^[a-f0-9]{64}$/.test(inviteToken)) {
+    state.pendingInvite = inviteToken;
+    pageUrl.searchParams.delete('invite');
+    window.history.replaceState({}, '', `${pageUrl.pathname}${pageUrl.search}${pageUrl.hash}`);
+  }
+
   let config;
   try {
     const response = await fetch('/chatman/config', { cache: 'no-store' });
@@ -113,6 +128,7 @@ function showAuth() {
   state.profile = null;
   state.activePerson = null;
   state.people.clear();
+  state.groups.clear();
   if (state.channel) {
     state.client.removeChannel(state.channel);
     state.channel = null;
@@ -163,9 +179,18 @@ async function establishSession(user) {
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
       handleIncomingMessage(payload.new);
     })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'group_messages' }, (payload) => {
+      handleIncomingGroupMessage(payload.new);
+    })
     .subscribe();
-  await loadPeople();
+
+  const joinedGroupId = await consumePendingGroupInvite();
+  await Promise.all([loadPeople(), loadGroups()]);
   showEmptyState();
+  if (joinedGroupId) {
+    const group = state.groups.get(joinedGroupId);
+    if (group) await openGroup(group);
+  }
 }
 
 function renderProfileSetup() {
@@ -227,7 +252,10 @@ async function handleAuth(event) {
       if (!validateUsername(username)) {
         throw new Error('Имя должно содержать 3–20 символов: латинские буквы, цифры или _.');
       }
-      const { data, error } = await state.client.auth.signUp({ email, password });
+      const signupOptions = state.pendingInvite
+        ? { options: { emailRedirectTo: `${window.location.origin}/chatman/?invite=${encodeURIComponent(state.pendingInvite)}` } }
+        : {};
+      const { data, error } = await state.client.auth.signUp({ email, password, ...signupOptions });
       if (error) throw error;
       if (data.session) {
         state.user = data.user;
@@ -255,9 +283,12 @@ async function handleAuth(event) {
 
 function showEmptyState() {
   state.activePerson = null;
+  state.activeGroup = null;
   $('activeAvatar').textContent = 'C';
   $('activeName').textContent = 'Твои сообщения';
   $('activeStatus').textContent = 'Найди собеседника по имени';
+  $('groupInviteButton').hidden = true;
+  $('groupManageButton').hidden = true;
   $('emptyState').hidden = false;
   $('messageList').hidden = true;
   $('messageForm').hidden = true;
@@ -298,6 +329,98 @@ async function loadPeople() {
     }
   }
   renderPeople();
+}
+
+async function loadGroups() {
+  const { data: memberships, error } = await state.client
+    .from('group_members')
+    .select('group_id')
+    .eq('user_id', state.user.id);
+  if (error) {
+    showToast(safeErrorMessage(error));
+    return;
+  }
+
+  const ids = (memberships || []).map((membership) => membership.group_id);
+  state.groups.clear();
+  if (!ids.length) {
+    renderGroups();
+    return;
+  }
+
+  const [groupsResult, membersResult, messagesResult] = await Promise.all([
+    state.client.from('chat_groups').select('id, name, created_by, created_at').in('id', ids),
+    state.client.from('group_members').select('group_id, user_id, role').in('group_id', ids),
+    state.client.from('group_messages')
+      .select('id, group_id, sender_id, body, created_at')
+      .in('group_id', ids)
+      .order('created_at', { ascending: false })
+      .limit(1000),
+  ]);
+  const errorResult = [groupsResult, membersResult, messagesResult].find((result) => result.error);
+  if (errorResult) {
+    showToast(safeErrorMessage(errorResult.error));
+    return;
+  }
+
+  const memberIds = [...new Set((membersResult.data || []).map((member) => member.user_id))];
+  const profilesResult = memberIds.length
+    ? await state.client.from('profiles').select('id, username').in('id', memberIds)
+    : { data: [], error: null };
+  if (profilesResult.error) {
+    showToast(safeErrorMessage(profilesResult.error));
+    return;
+  }
+  const usernames = new Map((profilesResult.data || []).map((profile) => [profile.id, profile.username]));
+  const membersByGroup = new Map();
+  for (const member of membersResult.data || []) {
+    const list = membersByGroup.get(member.group_id) || [];
+    list.push({ ...member, username: usernames.get(member.user_id) || 'Пользователь' });
+    membersByGroup.set(member.group_id, list);
+  }
+  const latestMessages = new Map();
+  for (const message of messagesResult.data || []) {
+    if (!latestMessages.has(message.group_id)) latestMessages.set(message.group_id, message);
+  }
+
+  for (const group of groupsResult.data || []) {
+    state.groups.set(group.id, {
+      ...group,
+      members: membersByGroup.get(group.id) || [],
+      lastMessage: latestMessages.get(group.id) || null,
+    });
+  }
+  renderGroups();
+}
+
+function renderGroups() {
+  const rows = [...state.groups.values()].sort((a, b) => {
+    const aTime = a.lastMessage ? new Date(a.lastMessage.created_at).getTime() : 0;
+    const bTime = b.lastMessage ? new Date(b.lastMessage.created_at).getTime() : 0;
+    return bTime - aTime;
+  });
+  const list = $('groupList');
+  list.replaceChildren();
+  for (const group of rows) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `person-row group-row${state.activeGroup && state.activeGroup.id === group.id ? ' active' : ''}`;
+    const avatar = document.createElement('span');
+    avatar.className = 'avatar';
+    avatar.textContent = group.name.slice(0, 1);
+    const copy = document.createElement('span');
+    copy.className = 'person-copy';
+    const name = document.createElement('strong');
+    name.textContent = group.name;
+    const preview = document.createElement('span');
+    preview.textContent = group.lastMessage
+      ? `${group.lastMessage.sender_id === state.user.id ? 'Ты: ' : ''}${group.lastMessage.body}`
+      : `${group.members.length} участника`;
+    copy.append(name, preview);
+    button.append(avatar, copy);
+    button.addEventListener('click', () => openGroup(group));
+    list.append(button);
+  }
 }
 
 function renderPeople() {
@@ -361,6 +484,9 @@ async function searchPerson(event) {
 
 async function openConversation(person) {
   state.activePerson = person;
+  state.activeGroup = null;
+  $('groupInviteButton').hidden = true;
+  $('groupManageButton').hidden = true;
   state.people.set(person.id, { ...state.people.get(person.id), ...person });
   $('activeAvatar').textContent = person.username.slice(0, 1);
   $('activeName').textContent = `@${person.username}`;
@@ -371,6 +497,23 @@ async function openConversation(person) {
   $('messenger').classList.add('show-conversation');
   renderPeople();
   await loadConversation();
+  $('messageInput').focus({ preventScroll: true });
+}
+
+async function openGroup(group) {
+  state.activePerson = null;
+  state.activeGroup = state.groups.get(group.id) || group;
+  $('activeAvatar').textContent = state.activeGroup.name.slice(0, 1);
+  $('activeName').textContent = state.activeGroup.name;
+  $('activeStatus').textContent = `${state.activeGroup.members.length} участника`;
+  $('groupInviteButton').hidden = state.activeGroup.created_by !== state.user.id;
+  $('groupManageButton').hidden = false;
+  $('emptyState').hidden = true;
+  $('messageList').hidden = false;
+  $('messageForm').hidden = false;
+  $('messenger').classList.add('show-conversation');
+  renderGroups();
+  await loadGroupConversation();
   $('messageInput').focus({ preventScroll: true });
 }
 
@@ -395,10 +538,32 @@ async function loadConversation() {
   renderMessages(rows);
 }
 
+async function loadGroupConversation() {
+  if (!state.activeGroup) return;
+  const { data, error } = await state.client
+    .from('group_messages')
+    .select('id, group_id, sender_id, body, created_at')
+    .eq('group_id', state.activeGroup.id)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) {
+    showToast(safeErrorMessage(error));
+    return;
+  }
+  renderGroupMessages((data || []).reverse());
+}
+
 function renderMessages(messages) {
   const list = $('messageList');
   list.replaceChildren();
   for (const message of messages) appendMessage(message, false);
+  list.scrollTop = list.scrollHeight;
+}
+
+function renderGroupMessages(messages) {
+  const list = $('messageList');
+  list.replaceChildren();
+  for (const message of messages) appendGroupMessage(message, false);
   list.scrollTop = list.scrollHeight;
 }
 
@@ -413,6 +578,37 @@ function appendMessage(message, scroll = true) {
   row.dataset.messageId = String(message.id);
   const bubble = document.createElement('div');
   bubble.className = 'message-bubble';
+  const text = document.createElement('p');
+  text.className = 'message-text';
+  text.textContent = message.body;
+  const time = document.createElement('time');
+  time.className = 'message-time';
+  const date = new Date(message.created_at);
+  time.dateTime = date.toISOString();
+  time.textContent = date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  bubble.append(text, time);
+  row.append(bubble);
+  list.append(row);
+  if (scroll) list.scrollTop = list.scrollHeight;
+}
+
+function appendGroupMessage(message, scroll = true) {
+  if (!state.activeGroup || message.group_id !== state.activeGroup.id) return;
+  const list = $('messageList');
+  const messageId = `group-${message.id}`;
+  if (list.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`)) return;
+  const row = document.createElement('div');
+  row.className = `message-row${message.sender_id === state.user.id ? ' mine' : ''}`;
+  row.dataset.messageId = messageId;
+  const bubble = document.createElement('div');
+  bubble.className = 'message-bubble';
+  if (message.sender_id !== state.user.id) {
+    const member = state.activeGroup.members.find((item) => item.user_id === message.sender_id);
+    const author = document.createElement('span');
+    author.className = 'message-author';
+    author.textContent = `@${member ? member.username : 'Пользователь'}`;
+    bubble.append(author);
+  }
   const text = document.createElement('p');
   text.className = 'message-text';
   text.textContent = message.body;
@@ -449,25 +645,313 @@ function handleIncomingMessage(message) {
   appendMessage(message);
 }
 
+function handleIncomingGroupMessage(message) {
+  if (!state.user || !state.groups.has(message.group_id)) return;
+  const group = state.groups.get(message.group_id);
+  group.lastMessage = message;
+  renderGroups();
+  appendGroupMessage(message);
+}
+
 async function sendMessage(event) {
   event.preventDefault();
-  if (!state.activePerson || state.busy) return;
+  if ((!state.activePerson && !state.activeGroup) || state.busy) return;
   const body = $('messageInput').value.trim();
   if (!body) return;
   setBusy(true);
-  const { data, error } = await state.client
-    .from('messages')
-    .insert({ sender_id: state.user.id, recipient_id: state.activePerson.id, body })
-    .select('id, sender_id, recipient_id, body, created_at')
-    .single();
+  const result = state.activeGroup
+    ? await state.client.from('group_messages')
+      .insert({ group_id: state.activeGroup.id, sender_id: state.user.id, body })
+      .select('id, group_id, sender_id, body, created_at')
+      .single()
+    : await state.client.from('messages')
+      .insert({ sender_id: state.user.id, recipient_id: state.activePerson.id, body })
+      .select('id, sender_id, recipient_id, body, created_at')
+      .single();
   setBusy(false);
+  if (result.error) {
+    showToast(safeErrorMessage(result.error));
+    return;
+  }
+  $('messageInput').value = '';
+  if (state.activeGroup) {
+    state.activeGroup.lastMessage = result.data;
+    appendGroupMessage(result.data);
+    renderGroups();
+  } else {
+    appendMessage(result.data);
+    handleIncomingMessage(result.data);
+  }
+}
+
+async function consumePendingGroupInvite() {
+  if (!state.pendingInvite) return null;
+  const token = state.pendingInvite;
+  state.pendingInvite = null;
+  const { data, error } = await state.client.rpc('join_chat_group_invite', { p_token: token });
+  if (error) {
+    showToast(safeErrorMessage(error));
+    return null;
+  }
+  showToast('Ты присоединился к группе.');
+  return data;
+}
+
+function openCreateGroup() {
+  state.selectedMembers.clear();
+  $('createGroupForm').reset();
+  $('selectedGroupMembers').replaceChildren();
+  $('groupSearchHint').hidden = true;
+  $('createGroupModal').hidden = false;
+  $('groupNameInput').focus();
+}
+
+function closeCreateGroup() {
+  $('createGroupModal').hidden = true;
+}
+
+function renderSelectedMembers() {
+  const list = $('selectedGroupMembers');
+  list.replaceChildren();
+  for (const profile of state.selectedMembers.values()) {
+    const chip = document.createElement('div');
+    chip.className = 'member-chip';
+    const name = document.createElement('span');
+    name.textContent = `@${profile.username}`;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', `Убрать @${profile.username}`);
+    remove.addEventListener('click', () => {
+      state.selectedMembers.delete(profile.id);
+      renderSelectedMembers();
+    });
+    chip.append(name, remove);
+    list.append(chip);
+  }
+}
+
+async function searchCreateGroupMember() {
+  const username = $('groupSearchInput').value.trim().toLowerCase();
+  const hint = $('groupSearchHint');
+  hint.hidden = false;
+  hint.classList.remove('error');
+  if (!validateUsername(username)) {
+    hint.textContent = 'Введи точное имя: минимум 3 символа.';
+    hint.classList.add('error');
+    return;
+  }
+  hint.textContent = 'Ищу…';
+  const { data, error } = await state.client
+    .from('profiles')
+    .select('id, username')
+    .eq('username', username)
+    .neq('id', state.user.id)
+    .maybeSingle();
+  if (error) {
+    hint.textContent = safeErrorMessage(error);
+    hint.classList.add('error');
+    return;
+  }
+  if (!data) {
+    hint.textContent = 'Пользователь не найден.';
+    return;
+  }
+  if (state.selectedMembers.has(data.id)) {
+    hint.textContent = `@${data.username} уже выбран.`;
+    return;
+  }
+  if (state.selectedMembers.size >= 24) {
+    hint.textContent = 'В группе может быть не больше 25 участников вместе с тобой.';
+    hint.classList.add('error');
+    return;
+  }
+  state.selectedMembers.set(data.id, data);
+  $('groupSearchInput').value = '';
+  hint.hidden = true;
+  renderSelectedMembers();
+}
+
+async function createGroup(event) {
+  event.preventDefault();
+  const name = $('groupNameInput').value.trim();
+  if (!name) return;
+  const submit = $('createGroupSubmit');
+  submit.disabled = true;
+  const { data, error } = await state.client.rpc('create_chat_group', {
+    p_name: name,
+    p_member_ids: [...state.selectedMembers.keys()],
+  });
+  submit.disabled = false;
   if (error) {
     showToast(safeErrorMessage(error));
     return;
   }
-  $('messageInput').value = '';
-  appendMessage(data);
-  handleIncomingMessage(data);
+  closeCreateGroup();
+  await loadGroups();
+  const group = state.groups.get(data);
+  if (group) await openGroup(group);
+}
+
+function openManageGroup() {
+  if (!state.activeGroup) return;
+  $('manageGroupSearchForm').reset();
+  $('manageGroupSearchHint').hidden = true;
+  $('inviteLinkRow').hidden = true;
+  $('inviteLinkInput').value = '';
+  $('inviteLinkTools').hidden = state.activeGroup.created_by !== state.user.id;
+  $('leaveGroupButton').hidden = state.activeGroup.created_by === state.user.id;
+  $('manageGroupTitle').textContent = `Участники: ${state.activeGroup.name}`;
+  renderGroupMembers();
+  $('manageGroupModal').hidden = false;
+  if (state.activeGroup.created_by === state.user.id) $('manageGroupSearchInput').focus();
+}
+
+function closeManageGroup() {
+  $('manageGroupModal').hidden = true;
+}
+
+function renderGroupMembers() {
+  if (!state.activeGroup) return;
+  const list = $('groupMemberList');
+  list.replaceChildren();
+  const isAdmin = state.activeGroup.created_by === state.user.id;
+  for (const member of state.activeGroup.members) {
+    const row = document.createElement('div');
+    row.className = 'group-member-row';
+    const name = document.createElement('span');
+    name.textContent = `@${member.username}`;
+    const role = document.createElement('small');
+    role.textContent = member.user_id === state.activeGroup.created_by ? 'Создатель' : 'участник';
+    row.append(name, role);
+    if (isAdmin && member.user_id !== state.activeGroup.created_by) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', `Удалить @${member.username} из группы`);
+      remove.addEventListener('click', () => removeGroupMember(member));
+      row.append(remove);
+    }
+    list.append(row);
+  }
+}
+
+async function searchManageGroupMember(event) {
+  event.preventDefault();
+  if (!state.activeGroup || state.activeGroup.created_by !== state.user.id) return;
+  const username = $('manageGroupSearchInput').value.trim().toLowerCase();
+  const hint = $('manageGroupSearchHint');
+  hint.hidden = false;
+  hint.classList.remove('error');
+  if (!validateUsername(username)) {
+    hint.textContent = 'Введи точное имя: минимум 3 символа.';
+    hint.classList.add('error');
+    return;
+  }
+  hint.textContent = 'Ищу…';
+  const { data, error } = await state.client
+    .from('profiles')
+    .select('id, username')
+    .eq('username', username)
+    .neq('id', state.user.id)
+    .maybeSingle();
+  if (error) {
+    hint.textContent = safeErrorMessage(error);
+    hint.classList.add('error');
+    return;
+  }
+  if (!data) {
+    hint.textContent = 'Пользователь не найден.';
+    return;
+  }
+  if (state.activeGroup.members.some((member) => member.user_id === data.id)) {
+    hint.textContent = `@${data.username} уже в группе.`;
+    return;
+  }
+  const { error: addError } = await state.client.rpc('add_chat_group_member', {
+    p_group_id: state.activeGroup.id,
+    p_user_id: data.id,
+  });
+  if (addError) {
+    hint.textContent = safeErrorMessage(addError);
+    hint.classList.add('error');
+    return;
+  }
+  $('manageGroupSearchInput').value = '';
+  hint.hidden = true;
+  await refreshActiveGroup();
+}
+
+async function refreshActiveGroup() {
+  if (!state.activeGroup) return;
+  const groupId = state.activeGroup.id;
+  await loadGroups();
+  const updatedGroup = state.groups.get(groupId);
+  if (updatedGroup) {
+    state.activeGroup = updatedGroup;
+    $('activeStatus').textContent = `${updatedGroup.members.length} участника`;
+    renderGroupMembers();
+  }
+}
+
+async function removeGroupMember(member) {
+  if (!state.activeGroup) return;
+  const { error } = await state.client.rpc('remove_chat_group_member', {
+    p_group_id: state.activeGroup.id,
+    p_user_id: member.user_id,
+  });
+  if (error) {
+    showToast(safeErrorMessage(error));
+    return;
+  }
+  showToast(`@${member.username} удалён из группы.`);
+  await refreshActiveGroup();
+}
+
+async function leaveGroup() {
+  if (!state.activeGroup) return;
+  const groupId = state.activeGroup.id;
+  const { error } = await state.client.rpc('leave_chat_group', { p_group_id: groupId });
+  if (error) {
+    showToast(safeErrorMessage(error));
+    return;
+  }
+  closeManageGroup();
+  state.activeGroup = null;
+  await loadGroups();
+  showEmptyState();
+  showToast('Ты покинул группу.');
+}
+
+async function createGroupInvite() {
+  if (!state.activeGroup || state.activeGroup.created_by !== state.user.id) return;
+  const button = $('createGroupInviteButton');
+  button.disabled = true;
+  const { data, error } = await state.client.rpc('create_chat_group_invite', {
+    p_group_id: state.activeGroup.id,
+  });
+  button.disabled = false;
+  if (error) {
+    showToast(safeErrorMessage(error));
+    return;
+  }
+  const link = `${window.location.origin}/chatman/?invite=${encodeURIComponent(data)}`;
+  $('inviteLinkInput').value = link;
+  $('inviteLinkRow').hidden = false;
+  await copyGroupInviteLink();
+}
+
+async function copyGroupInviteLink() {
+  const link = $('inviteLinkInput').value;
+  if (!link) return;
+  try {
+    await navigator.clipboard.writeText(link);
+    showToast('Ссылка-приглашение скопирована. Она действует 7 дней.');
+  } catch {
+    $('inviteLinkInput').focus();
+    $('inviteLinkInput').select();
+    showToast('Не удалось скопировать автоматически — скопируй выделенную ссылку.');
+  }
 }
 
 function bindEvents() {
@@ -479,6 +963,38 @@ function bindEvents() {
   $('searchForm').addEventListener('submit', searchPerson);
   $('messageForm').addEventListener('submit', sendMessage);
   $('backButton').addEventListener('click', () => $('messenger').classList.remove('show-conversation'));
+  $('createGroupButton').addEventListener('click', openCreateGroup);
+  $('closeCreateGroupButton').addEventListener('click', closeCreateGroup);
+  $('createGroupForm').addEventListener('submit', createGroup);
+  $('searchCreateGroupMemberButton').addEventListener('click', searchCreateGroupMember);
+  $('groupSearchInput').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      searchCreateGroupMember();
+    }
+  });
+  $('groupManageButton').addEventListener('click', openManageGroup);
+  $('groupInviteButton').addEventListener('click', async () => {
+    openManageGroup();
+    await createGroupInvite();
+  });
+  $('closeManageGroupButton').addEventListener('click', closeManageGroup);
+  $('manageGroupSearchForm').addEventListener('submit', searchManageGroupMember);
+  $('createGroupInviteButton').addEventListener('click', createGroupInvite);
+  $('copyInviteLinkButton').addEventListener('click', copyGroupInviteLink);
+  $('leaveGroupButton').addEventListener('click', leaveGroup);
+  $('createGroupModal').addEventListener('click', (event) => {
+    if (event.target === $('createGroupModal')) closeCreateGroup();
+  });
+  $('manageGroupModal').addEventListener('click', (event) => {
+    if (event.target === $('manageGroupModal')) closeManageGroup();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      closeCreateGroup();
+      closeManageGroup();
+    }
+  });
   $('signOutButton').addEventListener('click', async () => {
     const { error } = await state.client.auth.signOut();
     if (error) showToast(safeErrorMessage(error));

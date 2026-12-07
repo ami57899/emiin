@@ -1,10 +1,30 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
+const STICKERS = [
+  { id: 'wave', emoji: '👋', label: 'Привет' },
+  { id: 'heart', emoji: '❤️', label: 'Сердце' },
+  { id: 'smile', emoji: '😄', label: 'Улыбка' },
+  { id: 'laugh', emoji: '😂', label: 'Смех' },
+  { id: 'love', emoji: '🥰', label: 'Влюблённость' },
+  { id: 'thumbs-up', emoji: '👍', label: 'Одобрение' },
+  { id: 'clap', emoji: '👏', label: 'Аплодисменты' },
+  { id: 'fire', emoji: '🔥', label: 'Огонь' },
+  { id: 'star', emoji: '⭐', label: 'Звезда' },
+  { id: 'sparkles', emoji: '✨', label: 'Блеск' },
+  { id: 'party', emoji: '🎉', label: 'Праздник' },
+  { id: 'flower', emoji: '🌸', label: 'Цветок' },
+  { id: 'cat', emoji: '😺', label: 'Кот' },
+  { id: 'hug', emoji: '🫂', label: 'Объятие' },
+  { id: 'cry', emoji: '😭', label: 'Грусть' },
+  { id: 'ok', emoji: '👌', label: 'Хорошо' },
+];
+const STICKER_BY_ID = new Map(STICKERS.map((sticker) => [sticker.id, sticker]));
 const state = {
   client: null,
   user: null,
   profile: null,
+  contactSettings: {},
   activePerson: null,
   activeGroup: null,
   people: new Map(),
@@ -49,6 +69,7 @@ function setBusy(isBusy) {
   $('authSubmit').disabled = isBusy;
   $('authSubmit').textContent = isBusy ? 'Подожди…' : state.authMode === 'signup' ? 'Создать аккаунт' : 'Войти';
   $('sendButton').disabled = isBusy;
+  $('stickerToggle').disabled = isBusy;
 }
 
 function setAuthMode(mode) {
@@ -72,6 +93,73 @@ function safeErrorMessage(error) {
 
 function validateUsername(value) {
   return /^[a-z0-9_]{3,20}$/.test(value);
+}
+
+function contactSettingsKey() {
+  return `chatman-contact-settings:${state.user.id}`;
+}
+
+function loadContactSettings() {
+  let stored;
+  try {
+    stored = window.localStorage.getItem(contactSettingsKey());
+  } catch (error) {
+    showToast('Не удалось загрузить настройки контактов из этого браузера.');
+    return {};
+  }
+  if (!stored) return {};
+  try {
+    const parsed = JSON.parse(stored);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Invalid contact settings');
+    }
+    return Object.fromEntries(Object.entries(parsed).map(([id, settings]) => [
+      id,
+      {
+        nickname: typeof settings?.nickname === 'string' ? settings.nickname.slice(0, 32) : '',
+        pinned: settings?.pinned === true,
+      },
+    ]));
+  } catch (error) {
+    showToast('Не удалось прочитать настройки контактов. Сбрось повреждённые данные браузера.');
+    return {};
+  }
+}
+
+function getContactSettings(personId) {
+  return state.contactSettings[personId] || { nickname: '', pinned: false };
+}
+
+function contactLabel(person) {
+  return getContactSettings(person.id).nickname || `@${person.username}`;
+}
+
+function stickerFromBody(body) {
+  if (typeof body !== 'string' || !body.startsWith('sticker:')) return null;
+  return STICKER_BY_ID.get(body.slice('sticker:'.length)) || null;
+}
+
+function messagePreview(body) {
+  const sticker = stickerFromBody(body);
+  return sticker ? `Стикер ${sticker.emoji}` : body;
+}
+
+function appendMessageBody(bubble, body) {
+  const sticker = stickerFromBody(body);
+  if (sticker) {
+    bubble.classList.add('sticker-bubble');
+    const image = document.createElement('span');
+    image.className = 'sticker-message';
+    image.setAttribute('role', 'img');
+    image.setAttribute('aria-label', sticker.label);
+    image.textContent = sticker.emoji;
+    bubble.append(image);
+    return;
+  }
+  const text = document.createElement('p');
+  text.className = 'message-text';
+  text.textContent = body;
+  bubble.append(text);
 }
 
 async function initialize() {
@@ -126,7 +214,9 @@ async function initialize() {
 function showAuth() {
   state.user = null;
   state.profile = null;
+  state.contactSettings = {};
   state.activePerson = null;
+  state.activeGroup = null;
   state.people.clear();
   state.groups.clear();
   if (state.channel) {
@@ -144,6 +234,9 @@ function showAuth() {
   $('authModeButton').hidden = false;
   $('messageList').replaceChildren();
   $('peopleList').replaceChildren();
+  $('profileSettingsModal').hidden = true;
+  $('contactSettingsModal').hidden = true;
+  $('stickerPicker').hidden = true;
   $('authForm').reset();
   setAuthMode('login');
   setBusy(false);
@@ -172,6 +265,7 @@ async function establishSession(user) {
   }
 
   state.profile = data;
+  state.contactSettings = loadContactSettings();
   $('myHandle').textContent = `@${data.username}`;
   if (state.channel) state.client.removeChannel(state.channel);
   state.channel = state.client
@@ -284,6 +378,9 @@ async function handleAuth(event) {
 function showEmptyState() {
   state.activePerson = null;
   state.activeGroup = null;
+  $('contactSettingsButton').hidden = true;
+  $('stickerPicker').hidden = true;
+  $('stickerToggle').setAttribute('aria-expanded', 'false');
   $('activeAvatar').textContent = 'C';
   $('activeName').textContent = 'Твои сообщения';
   $('activeStatus').textContent = 'Найди собеседника по имени';
@@ -414,7 +511,7 @@ function renderGroups() {
     name.textContent = group.name;
     const preview = document.createElement('span');
     preview.textContent = group.lastMessage
-      ? `${group.lastMessage.sender_id === state.user.id ? 'Ты: ' : ''}${group.lastMessage.body}`
+      ? `${group.lastMessage.sender_id === state.user.id ? 'Ты: ' : ''}${messagePreview(group.lastMessage.body)}`
       : `${group.members.length} участника`;
     copy.append(name, preview);
     button.append(avatar, copy);
@@ -425,6 +522,9 @@ function renderGroups() {
 
 function renderPeople() {
   const rows = [...state.people.values()].sort((a, b) => {
+    const aPinned = getContactSettings(a.id).pinned;
+    const bPinned = getContactSettings(b.id).pinned;
+    if (aPinned !== bPinned) return aPinned ? -1 : 1;
     const aTime = a.lastMessage ? new Date(a.lastMessage.created_at).getTime() : 0;
     const bTime = b.lastMessage ? new Date(b.lastMessage.created_at).getTime() : 0;
     return bTime - aTime;
@@ -441,9 +541,9 @@ function renderPeople() {
     const copy = document.createElement('span');
     copy.className = 'person-copy';
     const name = document.createElement('strong');
-    name.textContent = `@${person.username}`;
+    name.textContent = contactLabel(person);
     const preview = document.createElement('span');
-    preview.textContent = person.lastMessage ? person.lastMessage.body : 'Открыть переписку';
+    preview.textContent = person.lastMessage ? messagePreview(person.lastMessage.body) : `@${person.username}`;
     copy.append(name, preview);
     button.append(avatar, copy);
     button.addEventListener('click', () => openConversation(person));
@@ -485,12 +585,15 @@ async function searchPerson(event) {
 async function openConversation(person) {
   state.activePerson = person;
   state.activeGroup = null;
+  $('contactSettingsButton').hidden = false;
+  $('stickerPicker').hidden = true;
+  $('stickerToggle').setAttribute('aria-expanded', 'false');
   $('groupInviteButton').hidden = true;
   $('groupManageButton').hidden = true;
   state.people.set(person.id, { ...state.people.get(person.id), ...person });
   $('activeAvatar').textContent = person.username.slice(0, 1);
-  $('activeName').textContent = `@${person.username}`;
-  $('activeStatus').textContent = 'Личные сообщения';
+  $('activeName').textContent = contactLabel(person);
+  $('activeStatus').textContent = `Личные сообщения · @${person.username}`;
   $('emptyState').hidden = true;
   $('messageList').hidden = false;
   $('messageForm').hidden = false;
@@ -503,6 +606,9 @@ async function openConversation(person) {
 async function openGroup(group) {
   state.activePerson = null;
   state.activeGroup = state.groups.get(group.id) || group;
+  $('contactSettingsButton').hidden = true;
+  $('stickerPicker').hidden = true;
+  $('stickerToggle').setAttribute('aria-expanded', 'false');
   $('activeAvatar').textContent = state.activeGroup.name.slice(0, 1);
   $('activeName').textContent = state.activeGroup.name;
   $('activeStatus').textContent = `${state.activeGroup.members.length} участника`;
@@ -515,6 +621,120 @@ async function openGroup(group) {
   renderGroups();
   await loadGroupConversation();
   $('messageInput').focus({ preventScroll: true });
+}
+
+function openProfileSettings() {
+  if (!state.profile) return;
+  $('profileUsernameInput').value = state.profile.username;
+  $('profileSettingsModal').hidden = false;
+  $('profileUsernameInput').focus();
+}
+
+function closeProfileSettings() {
+  $('profileSettingsModal').hidden = true;
+}
+
+async function saveProfileSettings(event) {
+  event.preventDefault();
+  const username = $('profileUsernameInput').value.trim().toLowerCase();
+  if (!validateUsername(username)) {
+    showToast('Имя должно содержать 3–20 латинских букв, цифр или _.');
+    return;
+  }
+  if (username === state.profile.username) {
+    closeProfileSettings();
+    return;
+  }
+
+  const button = $('saveProfileSettingsButton');
+  button.disabled = true;
+  let result;
+  try {
+    result = await state.client.from('profiles')
+      .update({ username })
+      .eq('id', state.user.id)
+      .select('id, username')
+      .single();
+  } catch (error) {
+    showToast(safeErrorMessage(error));
+    return;
+  } finally {
+    button.disabled = false;
+  }
+  if (result.error) {
+    showToast(safeErrorMessage(result.error));
+    return;
+  }
+  state.profile = result.data;
+  $('myHandle').textContent = `@${result.data.username}`;
+  closeProfileSettings();
+  const activeGroupId = state.activeGroup && state.activeGroup.id;
+  await loadGroups();
+  if (activeGroupId && state.groups.has(activeGroupId)) {
+    await openGroup(state.groups.get(activeGroupId));
+  }
+  showToast('Имя пользователя обновлено.');
+}
+
+function openContactSettings() {
+  if (!state.activePerson) return;
+  const settings = getContactSettings(state.activePerson.id);
+  $('contactNicknameInput').value = settings.nickname;
+  $('contactPinnedInput').checked = settings.pinned;
+  $('contactSettingsModal').hidden = false;
+  $('contactNicknameInput').focus();
+}
+
+function closeContactSettings() {
+  $('contactSettingsModal').hidden = true;
+}
+
+function saveContactSettings(event) {
+  event.preventDefault();
+  if (!state.activePerson) return;
+  const nickname = $('contactNicknameInput').value.trim();
+  if (nickname.length > 32) {
+    showToast('Имя контакта должно быть не длиннее 32 символов.');
+    return;
+  }
+
+  const personId = state.activePerson.id;
+  const updated = {
+    ...state.contactSettings,
+    [personId]: { nickname, pinned: $('contactPinnedInput').checked },
+  };
+  try {
+    window.localStorage.setItem(contactSettingsKey(), JSON.stringify(updated));
+  } catch (error) {
+    showToast('Не удалось сохранить настройки контакта в этом браузере.');
+    return;
+  }
+  state.contactSettings = updated;
+  $('activeName').textContent = contactLabel(state.activePerson);
+  renderPeople();
+  closeContactSettings();
+  showToast('Настройки контакта сохранены на этом устройстве.');
+}
+
+function toggleStickerPicker() {
+  const picker = $('stickerPicker');
+  picker.hidden = !picker.hidden;
+  $('stickerToggle').setAttribute('aria-expanded', String(!picker.hidden));
+}
+
+function renderStickerPicker() {
+  const picker = $('stickerPicker');
+  picker.replaceChildren();
+  for (const sticker of STICKERS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'sticker-option';
+    button.textContent = sticker.emoji;
+    button.setAttribute('aria-label', sticker.label);
+    button.title = sticker.label;
+    button.addEventListener('click', () => sendSticker(sticker.id));
+    picker.append(button);
+  }
 }
 
 async function loadConversation() {
@@ -578,15 +798,13 @@ function appendMessage(message, scroll = true) {
   row.dataset.messageId = String(message.id);
   const bubble = document.createElement('div');
   bubble.className = 'message-bubble';
-  const text = document.createElement('p');
-  text.className = 'message-text';
-  text.textContent = message.body;
+  appendMessageBody(bubble, message.body);
   const time = document.createElement('time');
   time.className = 'message-time';
   const date = new Date(message.created_at);
   time.dateTime = date.toISOString();
   time.textContent = date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-  bubble.append(text, time);
+  bubble.append(time);
   row.append(bubble);
   list.append(row);
   if (scroll) list.scrollTop = list.scrollHeight;
@@ -609,15 +827,13 @@ function appendGroupMessage(message, scroll = true) {
     author.textContent = `@${member ? member.username : 'Пользователь'}`;
     bubble.append(author);
   }
-  const text = document.createElement('p');
-  text.className = 'message-text';
-  text.textContent = message.body;
+  appendMessageBody(bubble, message.body);
   const time = document.createElement('time');
   time.className = 'message-time';
   const date = new Date(message.created_at);
   time.dateTime = date.toISOString();
   time.textContent = date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-  bubble.append(text, time);
+  bubble.append(time);
   row.append(bubble);
   list.append(row);
   if (scroll) list.scrollTop = list.scrollHeight;
@@ -655,25 +871,42 @@ function handleIncomingGroupMessage(message) {
 
 async function sendMessage(event) {
   event.preventDefault();
+  await sendChatBody($('messageInput').value.trim());
+}
+
+async function sendSticker(stickerId) {
+  if (!STICKER_BY_ID.has(stickerId)) return;
+  $('stickerPicker').hidden = true;
+  $('stickerToggle').setAttribute('aria-expanded', 'false');
+  await sendChatBody(`sticker:${stickerId}`);
+}
+
+async function sendChatBody(body) {
   if ((!state.activePerson && !state.activeGroup) || state.busy) return;
-  const body = $('messageInput').value.trim();
   if (!body) return;
   setBusy(true);
-  const result = state.activeGroup
-    ? await state.client.from('group_messages')
-      .insert({ group_id: state.activeGroup.id, sender_id: state.user.id, body })
-      .select('id, group_id, sender_id, body, created_at')
-      .single()
-    : await state.client.from('messages')
-      .insert({ sender_id: state.user.id, recipient_id: state.activePerson.id, body })
-      .select('id, sender_id, recipient_id, body, created_at')
-      .single();
+  let result;
+  try {
+    result = state.activeGroup
+      ? await state.client.from('group_messages')
+        .insert({ group_id: state.activeGroup.id, sender_id: state.user.id, body })
+        .select('id, group_id, sender_id, body, created_at')
+        .single()
+      : await state.client.from('messages')
+        .insert({ sender_id: state.user.id, recipient_id: state.activePerson.id, body })
+        .select('id, sender_id, recipient_id, body, created_at')
+        .single();
+  } catch (error) {
+    showToast(safeErrorMessage(error));
+    setBusy(false);
+    return;
+  }
   setBusy(false);
   if (result.error) {
     showToast(safeErrorMessage(result.error));
     return;
   }
-  $('messageInput').value = '';
+  if (!body.startsWith('sticker:')) $('messageInput').value = '';
   if (state.activeGroup) {
     state.activeGroup.lastMessage = result.data;
     appendGroupMessage(result.data);
@@ -955,10 +1188,24 @@ async function copyGroupInviteLink() {
 }
 
 function bindEvents() {
+  renderStickerPicker();
   $('authForm').addEventListener('submit', (event) => {
     if (!state.profile && state.user) completeProfile(event);
     else handleAuth(event);
   });
+  $('profileSettingsButton').addEventListener('click', openProfileSettings);
+  $('closeProfileSettingsButton').addEventListener('click', closeProfileSettings);
+  $('profileSettingsForm').addEventListener('submit', saveProfileSettings);
+  $('profileSettingsModal').addEventListener('click', (event) => {
+    if (event.target === $('profileSettingsModal')) closeProfileSettings();
+  });
+  $('contactSettingsButton').addEventListener('click', openContactSettings);
+  $('closeContactSettingsButton').addEventListener('click', closeContactSettings);
+  $('contactSettingsForm').addEventListener('submit', saveContactSettings);
+  $('contactSettingsModal').addEventListener('click', (event) => {
+    if (event.target === $('contactSettingsModal')) closeContactSettings();
+  });
+  $('stickerToggle').addEventListener('click', toggleStickerPicker);
   $('authModeButton').addEventListener('click', () => setAuthMode(state.authMode === 'login' ? 'signup' : 'login'));
   $('searchForm').addEventListener('submit', searchPerson);
   $('messageForm').addEventListener('submit', sendMessage);
@@ -993,6 +1240,10 @@ function bindEvents() {
     if (event.key === 'Escape') {
       closeCreateGroup();
       closeManageGroup();
+      closeProfileSettings();
+      closeContactSettings();
+      $('stickerPicker').hidden = true;
+      $('stickerToggle').setAttribute('aria-expanded', 'false');
     }
   });
   $('signOutButton').addEventListener('click', async () => {

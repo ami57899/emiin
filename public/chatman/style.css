@@ -236,8 +236,15 @@ input:focus, textarea:focus { border-color: rgba(144, 169, 255, .72); box-shadow
 .message-time { display: block; margin-top: 2px; color: #a4b3cc; font-size: 9px; text-align: right; }
 
 .composer { display: flex; align-items: flex-end; gap: 8px; padding: 9px clamp(10px, 2vw, 24px) max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
-.composer textarea { min-height: 40px; max-height: 100px; resize: none; padding: 10px 13px; border: 0; border-radius: 11px; background: #0e1924; font-size: 13px; line-height: 1.4; }
+.composer textarea { min-width: 0; min-height: 40px; max-height: 100px; flex: 1; resize: none; padding: 10px 13px; border: 0; border-radius: 11px; background: #0e1924; font-size: 13px; line-height: 1.4; }
 .send-button { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: #102131; font-size: 22px; font-weight: 800; cursor: pointer; }
+.sticker-control { position: relative; flex: 0 0 auto; }
+.sticker-toggle { width: 38px; height: 38px; border-color: var(--line); background: var(--panel-soft); color: var(--accent-bright); font-size: 22px; }
+.sticker-picker { position: absolute; z-index: 3; bottom: calc(100% + 10px); left: 0; display: grid; width: max-content; grid-template-columns: repeat(4, 44px); gap: 5px; padding: 9px; border: 1px solid var(--line); border-radius: 14px; background: #17212b; box-shadow: 0 12px 36px rgba(0,0,0,.4); }
+.sticker-option { display: grid; width: 44px; height: 44px; place-items: center; border: 0; border-radius: 10px; background: transparent; font-size: 27px; cursor: pointer; }
+.sticker-option:hover, .sticker-option:focus-visible { outline: 0; background: var(--panel-hover); }
+.sticker-message { display: block; font-size: 42px; line-height: 1.15; }
+.message-bubble.sticker-bubble { min-width: 64px; padding: 7px 10px 5px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 
 .toast { position: fixed; z-index: 4; right: 18px; bottom: max(18px, env(safe-area-inset-bottom)); max-width: min(420px, calc(100vw - 36px)); padding: 12px 16px; border: 1px solid var(--line); border-radius: 13px; background: #202f48; box-shadow: 0 12px 36px rgba(0,0,0,.32); color: var(--text); font-size: 13px; }
@@ -266,6 +273,9 @@ input:focus, textarea:focus { border-color: rgba(144, 169, 255, .72); box-shadow
 .invite-link-row input { min-width: 0; min-height: 38px; font-size: 10px; }
 .invite-link-row .icon-button { border-color: var(--line); }
 .leave-group-button { justify-self: start; margin: 0; color: var(--danger); }
+.dialog-form small { color: var(--muted); font-size: 11px; font-weight: 400; }
+.dialog-form .checkbox-label { display: flex; align-items: center; gap: 9px; }
+.dialog-form .checkbox-label input { width: 18px; min-height: 18px; margin: 0; accent-color: var(--accent); }
 
 @media (max-width: 760px) {
   .messenger { grid-template-columns: minmax(0, 1fr); }

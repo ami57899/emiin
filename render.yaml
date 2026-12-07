@@ -33,6 +33,8 @@ services:
     envVars:
       - key: CHATMAN_ONLY
         value: "true"
+      - key: CHATMAN_PUBLIC_URL
+        value: https://chatman-iadf.onrender.com
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_ANON_KEY

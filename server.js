@@ -40,6 +40,9 @@ loadEnv();
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const CHATMAN_PUBLIC_ORIGIN = new URL(
+  process.env.CHATMAN_PUBLIC_URL || 'https://chatman-iadf.onrender.com',
+).origin;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -740,6 +743,9 @@ function serveStatic(res, pathname) {
       return sendJson(res, 404, { error: 'Не найдено' });
     }
     const ext = path.extname(full).toLowerCase();
+    if (rel === 'chatman/index.html') {
+      data = Buffer.from(data.toString('utf8').replaceAll('__CHATMAN_PUBLIC_URL__', CHATMAN_PUBLIC_ORIGIN));
+    }
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
     res.end(data);
   });
@@ -748,6 +754,23 @@ function serveStatic(res, pathname) {
 async function handleRequest(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
+
+  if (process.env.CHATMAN_ONLY === 'true' && req.method === 'GET') {
+    if (pathname === '/robots.txt') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end(
+        `User-agent: *\nAllow: /chatman/\nSitemap: ${CHATMAN_PUBLIC_ORIGIN}/sitemap.xml\n`,
+      );
+    }
+    if (pathname === '/sitemap.xml') {
+      res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' });
+      return res.end(
+        `<?xml version="1.0" encoding="UTF-8"?>\n` +
+          `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
+          `<url><loc>${CHATMAN_PUBLIC_ORIGIN}/chatman/</loc></url></urlset>`,
+      );
+    }
+  }
 
   if (process.env.CHATMAN_ONLY === 'true') {
     if (pathname === '/') {

@@ -1,5 +1,6 @@
 node_modules/
 .env
+.chatman-db-password.dpapi
 npm-debug.log*
 .DS_Store
 Thumbs.db

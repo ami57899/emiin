@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101b2c">
+  <meta name="description" content="ChatMan — личные сообщения с друзьями.">
+  <title>ChatMan — мессенджер</title>
+  <link rel="stylesheet" href="/chatman/style.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="/chatman/app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <section class="auth-screen" id="authScreen" aria-labelledby="brandTitle">
+      <div class="brand-mark" aria-hidden="true">C</div>
+      <p class="eyebrow">ЛИЧНОЕ ОБЩЕНИЕ</p>
+      <h1 id="brandTitle">ChatMan</h1>
+      <p class="muted auth-intro">На связи с теми, кто важен.</p>
+
+      <form class="auth-form" id="authForm">
+        <label id="usernameField" hidden>
+          <span>Имя пользователя</span>
+          <input id="usernameInput" name="username" autocomplete="username" minlength="3" maxlength="20" placeholder="например, amin_01">
+          <small>3–20 символов: латинские буквы, цифры и _</small>
+        </label>
+        <label id="emailField">
+          <span>Email</span>
+          <input id="emailInput" name="email" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com">
+        </label>
+        <label id="passwordField">
+          <span>Пароль</span>
+          <input id="passwordInput" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="72" placeholder="Не менее 8 символов">
+        </label>
+        <p class="notice" id="authNotice" role="status" hidden></p>
+        <button class="primary-button" id="authSubmit" type="submit">Войти</button>
+      </form>
+
+      <button class="text-button" id="authModeButton" type="button">Создать аккаунт</button>
+      <p class="fine-print">Не используй пароль от других сайтов. ChatMan пока находится в разработке.</p>
+    </section>
+
+    <section class="messenger" id="messenger" hidden>
+      <aside class="people-panel">
+        <header class="panel-header">
+          <div class="brand-lockup">
+            <div class="brand-mark small" aria-hidden="true">C</div>
+            <div><h1>ChatMan</h1><p id="myHandle"></p></div>
+          </div>
+          <button class="icon-button" id="signOutButton" type="button" aria-label="Выйти" title="Выйти">↪</button>
+        </header>
+
+        <form class="search-form" id="searchForm">
+          <label class="sr-only" for="searchInput">Найти собеседника по имени</label>
+          <input id="searchInput" type="search" minlength="3" maxlength="20" autocomplete="off" placeholder="Найти по имени…">
+          <button class="icon-button search-button" type="submit" aria-label="Найти">⌕</button>
+        </form>
+        <p class="search-hint" id="searchHint" role="status" hidden></p>
+        <div class="people-list" id="peopleList" aria-label="Переписки"></div>
+        <p class="sidebar-note">Ищи человека по точному имени пользователя.</p>
+      </aside>
+
+      <section class="conversation" aria-label="Переписка">
+        <header class="conversation-header" id="conversationHeader">
+          <button class="icon-button back-button" id="backButton" type="button" aria-label="К списку переписок">‹</button>
+          <div class="avatar" id="activeAvatar">C</div>
+          <div class="conversation-person">
+            <h2 id="activeName">Твои сообщения</h2>
+            <p id="activeStatus">Найди собеседника по имени</p>
+          </div>
+        </header>
+
+        <div class="empty-state" id="emptyState">
+          <div class="empty-illustration" aria-hidden="true">✦</div>
+          <h2>Начни общение</h2>
+          <p>Найди собеседника по имени пользователя — и напиши ему.</p>
+        </div>
+
+        <div class="message-list" id="messageList" aria-live="polite" aria-label="Сообщения" hidden></div>
+        <form class="composer" id="messageForm" hidden>
+          <label class="sr-only" for="messageInput">Текст сообщения</label>
+          <textarea id="messageInput" rows="1" maxlength="2000" placeholder="Написать сообщение…" required></textarea>
+          <button class="send-button" id="sendButton" type="submit" aria-label="Отправить">↑</button>
+        </form>
+      </section>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  </main>
+</body>
+</html>

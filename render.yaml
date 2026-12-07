@@ -1,6 +1,6 @@
 # Render Blueprint — конфигурация деплоя Mansik
 # Render прочитает этот файл при подключении репозитория и
-# настроит сервис автоматически (кнопка "Blueprint" / "Web Service").
+# настроит сервисы автоматически (кнопка "Blueprint" / "Web Service").
 services:
   - type: web
     name: emiin
@@ -21,4 +21,19 @@ services:
       - key: YANDEX_API_KEY
         sync: false
       - key: YANDEX_FOLDER_ID
+        sync: false
+
+  - type: web
+    name: chatman
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: CHATMAN_ONLY
+        value: "true"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
         sync: false

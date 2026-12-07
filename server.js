@@ -52,6 +52,7 @@ const MIME = {
   '.webmanifest': 'application/manifest+json',
   '.txt': 'text/plain; charset=utf-8',
   '.xml': 'application/xml; charset=utf-8',
+  '.sql': 'text/plain; charset=utf-8',
 };
 
 const DEFAULT_MODELS = {
@@ -748,6 +749,24 @@ async function handleRequest(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
 
+  if (process.env.CHATMAN_ONLY === 'true') {
+    if (pathname === '/') {
+      res.writeHead(302, { Location: '/chatman/' });
+      return res.end();
+    }
+    if (pathname !== '/chatman' && !pathname.startsWith('/chatman/')) {
+      return sendJson(res, 404, { error: 'Не найдено' });
+    }
+  }
+
+  if (req.method === 'GET' && pathname === '/chatman/config') {
+    res.setHeader('Cache-Control', 'no-store');
+    return sendJson(res, 200, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
+    });
+  }
+
   if (req.method === 'GET' && pathname === '/api/config') {
     return sendJson(res, 200, {
       name: 'Mansik',
@@ -776,6 +795,10 @@ async function handleRequest(req, res) {
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return sendJson(res, 405, { error: 'Метод не поддерживается' });
+  }
+
+  if (pathname === '/chatman' || pathname === '/chatman/') {
+    return serveStatic(res, '/chatman/index.html');
   }
 
   return serveStatic(res, pathname);

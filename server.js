@@ -770,7 +770,7 @@ async function handleRequest(req, res) {
     res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' });
     const pages = chatmanOnly
       ? [`${CHATMAN_PUBLIC_ORIGIN}/chatman/`]
-      : [`${RENDER_PUBLIC_ORIGIN}/`, `${CHATMAN_PUBLIC_ORIGIN}/chatman/`];
+      : [`${RENDER_PUBLIC_ORIGIN}/`];
     const entries = pages.map((page) => `<url><loc>${page}</loc></url>`).join('');
     return res.end(
       `<?xml version="1.0" encoding="UTF-8"?>\n` +
@@ -786,6 +786,11 @@ async function handleRequest(req, res) {
     if (pathname !== '/chatman' && !pathname.startsWith('/chatman/')) {
       return sendJson(res, 404, { error: 'Не найдено' });
     }
+  } else if (
+    process.env.RENDER_EXTERNAL_HOSTNAME &&
+    (pathname === '/chatman' || pathname.startsWith('/chatman/'))
+  ) {
+    return sendJson(res, 404, { error: 'Не найдено' });
   }
 
   if (req.method === 'GET' && pathname === '/chatman/config') {

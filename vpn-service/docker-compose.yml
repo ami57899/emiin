@@ -1,0 +1,35 @@
+services:
+  xray:
+    image: ghcr.io/xtls/xray-core:26.11.9
+    entrypoint: ["xray"]
+    command: ["run", "-c", "/etc/xray/config.json"]
+    restart: unless-stopped
+    user: "0:0"
+    volumes:
+      - ./xray/config.json:/etc/xray/config.json:ro
+    networks:
+      - vpn-internal
+
+  caddy:
+    image: caddy:2.11.9
+    restart: unless-stopped
+    environment:
+      VPN_DOMAIN: ${VPN_DOMAIN}
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - xray
+    networks:
+      - vpn-internal
+
+networks:
+  vpn-internal:
+
+volumes:
+  caddy-data:
+  caddy-config:

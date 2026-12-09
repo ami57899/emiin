@@ -1,0 +1,4 @@
+{$VPN_DOMAIN} {
+	@vless path /vless
+	reverse_proxy @vless xray:10000
+}

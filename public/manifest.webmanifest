@@ -4,8 +4,8 @@
   "description": "Личный ИИ-ассистент с космическим характером.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#071426",
-  "theme_color": "#071426",
+  "background_color": "#060913",
+  "theme_color": "#060913",
   "icons": [
     {
       "src": "favicon-48x48.png",

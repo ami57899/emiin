@@ -153,7 +153,7 @@ function applyTheme(choice) {
     : choice;
   document.documentElement.setAttribute('data-theme', t);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', t === 'dark' ? '#071426' : '#edf5ff');
+  if (meta) meta.setAttribute('content', t === 'dark' ? '#060913' : '#eef1fb');
 }
 
 // ---------------------------------------------------------------

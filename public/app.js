@@ -72,6 +72,8 @@ const OLD_MANSIK_DEFAULT_SYSTEM =
 // ---------------------------------------------------------------
 
 let config = { providers: {}, defaults: {} };
+let configReady = false;
+let configPromise = Promise.resolve();
 let chats = [];
 let currentId = null;
 let settings = { ...defaultSettings };
@@ -409,7 +411,7 @@ function buildMessageEl(msg) {
   return wrap;
 }
 
-function welcomeEl(anyProvider) {
+function welcomeEl(anyProvider, configLoaded) {
   const frag = document.createDocumentFragment();
 
   const w = document.createElement('div');
@@ -435,7 +437,7 @@ function welcomeEl(anyProvider) {
   w.appendChild(sug);
   frag.appendChild(w);
 
-  if (!anyProvider) {
+  if (configLoaded && !anyProvider) {
     const banner = document.createElement('div');
     banner.className = 'setup-banner';
     banner.innerHTML =
@@ -466,7 +468,7 @@ function renderMessages() {
   const anyProvider = Object.values(config.providers || {}).some(Boolean);
 
   if (!chat || chat.messages.length === 0) {
-    inner.appendChild(welcomeEl(anyProvider));
+    inner.appendChild(welcomeEl(anyProvider, configReady));
     container.appendChild(inner);
     return;
   }
@@ -586,6 +588,8 @@ function stopStreaming() {
 }
 
 async function sendMessage() {
+  if (!configReady) await configPromise;
+
   if (streaming) {
     stopStreaming();
     return;
@@ -1163,21 +1167,31 @@ async function init() {
 
   applyTheme(settings.theme || 'dark');
 
-  try {
-    const r = await fetch('/api/config');
-    config = await r.json();
-  } catch {
-    config = { providers: {}, defaults: {} };
-  }
+  configPromise = fetch('/api/config')
+    .then((r) => {
+      if (!r.ok) throw new Error('Не удалось загрузить настройки сервера');
+      return r.json();
+    })
+    .catch(() => ({ providers: {}, defaults: {} }))
+    .then((serverConfig) => {
+      config = serverConfig;
+      configReady = true;
 
-  // Если выбранный провайдер без ключа — переключаемся на первый доступный
-  const available = PROVIDERS.filter((p) => config.providers?.[p.id]);
-  if (available.length && !config.providers?.[settings.provider]) {
-    settings.provider = available[0].id;
-  }
-  if (!settings.model) {
-    settings.model = config.defaults?.[settings.provider] || MODEL_OPTIONS[settings.provider]?.[0] || '';
-  }
+      // Если выбранный провайдер без ключа — переключаемся на первый доступный.
+      const available = PROVIDERS.filter((p) => config.providers?.[p.id]);
+      if (available.length && !config.providers?.[settings.provider]) {
+        settings.provider = available[0].id;
+      }
+      if (!settings.model) {
+        settings.model = config.defaults?.[settings.provider] || MODEL_OPTIONS[settings.provider]?.[0] || '';
+      }
+
+      renderAll();
+      if (!$('settingsModal').hidden) {
+        renderProviderTabs();
+        renderModelList();
+      }
+    });
 
   // События
   $('menuBtn').onclick = openSidebar;

@@ -1,7 +1,7 @@
 // =============================================================
 //  Mansik — сервер личного ИИ-ассистента
 //  Принимает сообщения из браузера и стримит ответы от одного из
-//  трёх движков: Claude (Anthropic), OpenAI (ChatGPT) или Google Gemini.
+//  ИИ-провайдеров: Claude, OpenAI, OpenRouter, Gemini, Groq и YandexGPT.
 //
 //  Запуск:  node server.js   (по умолчанию порт 3000)
 // =============================================================
@@ -64,6 +64,7 @@ const MIME = {
 const DEFAULT_MODELS = {
   anthropic: 'claude-opus-5-5',
   openai: 'gpt-4o-mini',
+  openrouter: 'openai/gpt-4o-mini',
   gemini: 'gemini-3.6-flash',
   groq: 'openai/gpt-oss-120b',
   yandex: 'deepseek-v4.1-flash/latest',
@@ -72,6 +73,7 @@ const DEFAULT_MODELS = {
 const MAX_TOKENS = {
   anthropic: 64000,
   openai: 8192,
+  openrouter: 8192,
   gemini: 8192,
   groq: 8192,
   yandex: 8000,
@@ -137,7 +139,7 @@ function friendlyError(err, provider) {
     (err instanceof Anthropic.AuthenticationError ||
       /401|authentication|invalid x-api-key|incorrect api key/i.test(msg))
   ) {
-    return 'Неверный API-ключ. Проверь его в файле .env';
+    return 'Неверный API-ключ. Проверь его в .env или переменных окружения хостинга.';
   }
   if (
     err instanceof Anthropic.RateLimitError ||
@@ -255,6 +257,38 @@ async function streamOpenAI({ model, messages, system, temperature, maxTokens },
   });
 
   if (!resp.ok) throw new Error(`OpenAI: ${resp.status} ${await safeText(resp)}`);
+
+  let usage = null;
+  await readSSE(resp.body, (data) => {
+    if (data.usage) usage = data.usage;
+    const delta = data.choices?.[0]?.delta?.content;
+    if (typeof delta === 'string') send({ delta });
+  });
+  if (usage) send({ usage: { input: usage.prompt_tokens, output: usage.completion_tokens } });
+}
+
+async function streamOpenRouter({ model, messages, system, temperature, maxTokens }, send, signal) {
+  const apiMessages = [];
+  if (system) apiMessages.push({ role: 'system', content: system });
+  for (const message of messages) apiMessages.push(toOpenAIMessage(message));
+
+  const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    signal,
+    headers: {
+      Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: model || DEFAULT_MODELS.openrouter,
+      messages: apiMessages,
+      temperature: typeof temperature === 'number' ? temperature : 0.7,
+      max_tokens: maxTokens || MAX_TOKENS.openrouter,
+      stream: true,
+    }),
+  });
+
+  if (!resp.ok) throw new Error(`OpenRouter: ${resp.status} ${await safeText(resp)}`);
 
   let usage = null;
   await readSSE(resp.body, (data) => {
@@ -514,6 +548,7 @@ async function handleChat(req, res) {
   const keyMap = {
     anthropic: process.env.ANTHROPIC_API_KEY,
     openai: process.env.OPENAI_API_KEY,
+    openrouter: process.env.OPENROUTER_API_KEY,
     gemini: process.env.GOOGLE_API_KEY,
     groq: process.env.GROQ_API_KEY,
     yandex: process.env.YANDEX_API_KEY && process.env.YANDEX_FOLDER_ID,
@@ -523,6 +558,7 @@ async function handleChat(req, res) {
     const names = {
       anthropic: 'Claude (ANTHROPIC_API_KEY)',
       openai: 'OpenAI (OPENAI_API_KEY)',
+      openrouter: 'OpenRouter (OPENROUTER_API_KEY)',
       gemini: 'Gemini (GOOGLE_API_KEY)',
       groq: 'Groq (GROQ_API_KEY)',
       yandex: 'YandexGPT (YANDEX_API_KEY и YANDEX_FOLDER_ID)',
@@ -559,6 +595,7 @@ async function handleChat(req, res) {
     const opts = { model, messages, system: systemWithCreator, temperature, maxTokens };
     if (provider === 'anthropic') await streamAnthropic(opts, send, abort.signal);
     else if (provider === 'openai') await streamOpenAI(opts, send, abort.signal);
+    else if (provider === 'openrouter') await streamOpenRouter(opts, send, abort.signal);
     else if (provider === 'gemini') await streamGemini(opts, send, abort.signal);
     else if (provider === 'groq') await streamGroq(opts, send, abort.signal);
     else if (provider === 'yandex') await streamYandex(opts, send, abort.signal);
@@ -807,6 +844,7 @@ async function handleRequest(req, res) {
       providers: {
         anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
         openai: Boolean(process.env.OPENAI_API_KEY),
+        openrouter: Boolean(process.env.OPENROUTER_API_KEY),
         gemini: Boolean(process.env.GOOGLE_API_KEY),
         groq: Boolean(process.env.GROQ_API_KEY),
         yandex: Boolean(process.env.YANDEX_API_KEY && process.env.YANDEX_FOLDER_ID),

@@ -1,6 +1,6 @@
 # Mansik — личный ИИ-ассистент
 
-Mansik — это твой собственный ИИ-помощник, который работает в браузере на компьютере и на телефоне, как ChatGPT или Gemini. Внутри можно выбрать **Claude**, **Gemini**, **Groq**, **ЯндексGPT** или **OpenAI**.
+Mansik — это твой собственный ИИ-помощник, который работает в браузере на компьютере и на телефоне, как ChatGPT или Gemini. Внутри можно выбрать **Claude**, **Gemini**, **Groq**, **ЯндексGPT**, **OpenAI** или **OpenRouter**.
 
 ## Что умеет
 
@@ -44,6 +44,12 @@ Mansik — это твой собственный ИИ-помощник, кот�
 2. Нажми **Create new secret key**, скопируй ключ (начинается с `sk-...`).
 3. Для новых аккаунтов могут потребоваться стартовые кредиты/оплата.
 
+### OpenRouter
+
+1. Создай ключ на https://openrouter.ai/keys.
+2. Сохрани его как `OPENROUTER_API_KEY`.
+3. В Mansik выбери OpenRouter и подходящую модель из списка. Стоимость и доступность моделей зависят от выбранного провайдера и тарифа.
+
 ### Anthropic (Claude)
 
 1. Зайди на https://console.anthropic.com и создай аккаунт.
@@ -77,6 +83,7 @@ Mansik — это твой собственный ИИ-помощник, кот�
 ```
 ANTHROPIC_API_KEY=sk-ant-...      ← Claude
 OPENAI_API_KEY=sk-...             ← OpenAI
+OPENROUTER_API_KEY=sk-or-v1-...   ← OpenRouter
 GOOGLE_API_KEY=AIza...            ← Gemini
 GROQ_API_KEY=gsk_...              ← Groq
 YANDEX_API_KEY=...                ← ЯндексGPT
@@ -122,7 +129,7 @@ npm start
 
 1. Зарегистрируйся → **New +** → **Web Service**, подключи папку/репозиторий с проектом.
 2. **Build command:** `npm install` · **Start command:** `node server.js`
-3. В разделе **Environment** добавь переменные нужных провайдеров: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY` и/или `YANDEX_API_KEY` вместе с `YANDEX_FOLDER_ID`.
+3. В разделе **Environment** добавь переменные нужных провайдеров: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GOOGLE_API_KEY` и/или `YANDEX_API_KEY` вместе с `YANDEX_FOLDER_ID`.
 4. Нажми Deploy — получишь ссылку вида `https://твоё-имя.onrender.com`.
 
 Аналогично работает **Railway** (https://railway.app). Сервер сам подхватывает порт из переменной `PORT`, которую задаёт хостинг.
@@ -155,7 +162,7 @@ ChatMan развёртывается отдельным сервисом Render 
 
 | Настройка | Что делает |
 |---|---|
-| Движок ИИ | Claude / Gemini / ЯндексGPT / OpenAI (активны только настроенные провайдеры) |
+| Движок ИИ | Claude / Gemini / ЯндексGPT / OpenAI / OpenRouter (активны только настроенные провайдеры) |
 | Модель | Выбрать из списка или ввести свою |
 | Системная инструкция | Задаёт характер Mansik |
 | Температура | 0 = точные ответы, 2 = творческие |

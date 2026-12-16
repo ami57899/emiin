@@ -13,6 +13,7 @@ const PROVIDERS = [
   { id: 'groq', name: 'Groq' },
   { id: 'yandex', name: 'ЯндексGPT' },
   { id: 'openai', name: 'OpenAI' },
+  { id: 'openrouter', name: 'OpenRouter' },
 ];
 
 const MODEL_OPTIONS = {
@@ -43,6 +44,12 @@ const MODEL_OPTIONS = {
     'gpt-4.1',
     'gpt-4.1-mini',
     'o4-mini',
+  ],
+  openrouter: [
+    'openai/gpt-4o-mini',
+    'openai/gpt-4o',
+    'anthropic/claude-3.5-sonnet',
+    'google/gemini-2.0-flash-001',
   ],
   groq: ['openai/gpt-oss-120b'],
 };

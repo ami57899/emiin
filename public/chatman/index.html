@@ -54,7 +54,7 @@
       <aside class="people-panel">
         <header class="panel-header">
           <div class="brand-lockup">
-            <div class="brand-mark small" aria-hidden="true">C</div>
+            <button class="brand-mark small profile-avatar" id="myAvatarButton" type="button" aria-label="Открыть настройки профиля">C</button>
             <div><h1>ChatMan</h1><p id="myHandle"></p></div>
           </div>
           <button class="icon-button" id="profileSettingsButton" type="button" aria-label="Настройки профиля" title="Настройки профиля">⚙</button>
@@ -188,6 +188,14 @@
           <button class="icon-button" id="closeProfileSettingsButton" type="button" aria-label="Закрыть">×</button>
         </header>
         <form class="dialog-form" id="profileSettingsForm">
+          <div class="profile-avatar-setting">
+            <button class="avatar profile-avatar" id="profileAvatarButton" type="button" aria-label="Изменить аватар">C</button>
+            <div>
+              <strong>Аватар</strong>
+              <small>PNG, JPG или WebP до 2 МБ</small>
+            </div>
+          </div>
+          <input class="sr-only" id="profileAvatarInput" type="file" accept="image/png,image/jpeg,image/webp">
           <label>
             <span>Имя пользователя</span>
             <input id="profileUsernameInput" autocomplete="username" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" required>

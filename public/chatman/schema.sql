@@ -2,6 +2,7 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   username text not null unique
     check (username ~ '^[a-z0-9_]{3,20}$'),
+  avatar_url text,
   created_at timestamptz not null default now()
 );
 
@@ -45,6 +46,8 @@ create table if not exists public.group_invites (
   revoked_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+alter table public.profiles add column if not exists avatar_url text;
 
 create index if not exists messages_sender_created_idx
   on public.messages (sender_id, created_at desc);
@@ -505,4 +508,37 @@ create policy "ChatMan users can remove their own pending attachments"
         split_part(name, '/', 2) = auth.uid()::text
       else false
     end
+  );
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'chatman-avatars',
+  'chatman-avatars',
+  true,
+  2097152,
+  array['image/jpeg','image/png','image/webp']
+)
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "ChatMan users can manage own avatar" on storage.objects;
+create policy "ChatMan users can manage own avatar"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'chatman-avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "ChatMan users can update own avatar" on storage.objects;
+create policy "ChatMan users can update own avatar"
+  on storage.objects for update to authenticated
+  using (
+    bucket_id = 'chatman-avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  )
+  with check (
+    bucket_id = 'chatman-avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
   );

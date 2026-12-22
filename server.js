@@ -786,7 +786,10 @@ function serveStatic(res, pathname) {
     if (rel === 'chatman/index.html') {
       data = Buffer.from(data.toString('utf8').replaceAll('__CHATMAN_PUBLIC_URL__', CHATMAN_PUBLIC_ORIGIN));
     }
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+    });
     res.end(data);
   });
 }
@@ -795,6 +798,11 @@ async function handleRequest(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
   const chatmanOnly = process.env.CHATMAN_ONLY === 'true';
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; media-src 'self' blob: https://*.supabase.co; base-uri 'self'; object-src 'none'; frame-ancestors 'none'");
 
   if (req.method === 'GET' && pathname === '/robots.txt') {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });

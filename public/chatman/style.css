@@ -275,6 +275,11 @@ input:focus, textarea:focus { border-color: rgba(144, 169, 255, .72); box-shadow
 .dialog-header { display: flex; min-height: 56px; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 13px 8px 18px; border-bottom: 1px solid var(--line); }
 .dialog-header h2 { margin: 0; font-size: 15px; }
 .dialog-form { display: grid; gap: 15px; padding: 16px; }
+.profile-avatar-setting { display: flex; align-items: center; gap: 12px; }
+.profile-avatar-setting strong, .profile-avatar-setting small { display: block; }
+.profile-avatar-setting small { margin-top: 3px; color: var(--muted); }
+.profile-avatar.profile-avatar { width: 64px; height: 64px; border: 0; border-radius: 22px; background-size: cover; background-position: center; cursor: pointer; }
+.brand-mark.profile-avatar { border: 0; background-size: cover; background-position: center; cursor: pointer; }
 .dialog-form label, .member-picker > label { display: grid; gap: 7px; color: #d7e2f5; font-size: 12px; font-weight: 600; }
 .dialog-form input { min-height: 42px; border-radius: 10px; font-size: 13px; }
 .dialog-form .search-form { padding: 0; }

@@ -124,6 +124,53 @@ function validateUsername(value) {
   return /^[a-z0-9_]{3,20}$/.test(value);
 }
 
+function setAvatarElement(element, username, avatarUrl) {
+  element.style.backgroundImage = '';
+  element.textContent = username ? username.slice(0, 1) : 'C';
+  if (avatarUrl) {
+    const safeUrl = String(avatarUrl).replace(/["'\\]/g, '\\$&');
+    element.style.backgroundImage = `url("${safeUrl}")`;
+    element.textContent = '';
+  }
+}
+
+async function uploadProfileAvatar(file) {
+  if (!state.profile) return;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    showToast('Выбери PNG, JPG или WebP.');
+    return;
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    showToast('Аватар должен быть меньше 2 МБ.');
+    return;
+  }
+  setBusy(true);
+  const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+  const path = `${state.user.id}/avatar.${extension}`;
+  const { error: uploadError } = await state.client.storage
+    .from('chatman-avatars')
+    .upload(path, file, { upsert: true, contentType: file.type, cacheControl: '3600' });
+  if (uploadError) {
+    setBusy(false);
+    showToast(safeErrorMessage(uploadError));
+    return;
+  }
+  const { data } = state.client.storage.from('chatman-avatars').getPublicUrl(path);
+  const { error: updateError } = await state.client
+    .from('profiles')
+    .update({ avatar_url: data.publicUrl })
+    .eq('id', state.user.id);
+  setBusy(false);
+  if (updateError) {
+    showToast(safeErrorMessage(updateError));
+    return;
+  }
+  state.profile = { ...state.profile, avatar_url: data.publicUrl };
+  setAvatarElement($('myAvatarButton'), state.profile.username, data.publicUrl);
+  setAvatarElement($('profileAvatarButton'), state.profile.username, data.publicUrl);
+  showToast('Аватар обновлён.');
+}
+
 function contactSettingsKey() {
   return `chatman-contact-settings:${state.user.id}`;
 }
@@ -381,7 +428,7 @@ async function establishSession(user) {
 
   const { data, error } = await state.client
     .from('profiles')
-    .select('id, username')
+    .select('id, username, avatar_url')
     .eq('id', user.id)
     .maybeSingle();
   if (error) {
@@ -398,6 +445,7 @@ async function establishSession(user) {
   state.profile = data;
   state.contactSettings = loadContactSettings();
   $('myHandle').textContent = `@${data.username}`;
+  setAvatarElement($('myAvatarButton'), data.username, data.avatar_url);
   if (state.channel) state.client.removeChannel(state.channel);
   state.channel = state.client
     .channel(`chat-${user.id}`)
@@ -445,8 +493,8 @@ async function completeProfile(event) {
   showNotice('');
   const { data, error } = await state.client
     .from('profiles')
-    .insert({ id: state.user.id, username })
-    .select('id, username')
+    .insert({ id: state.user.id, username, avatar_url: null })
+    .select('id, username, avatar_url')
     .single();
   setBusy(false);
   if (error) {
@@ -486,7 +534,7 @@ async function handleAuth(event) {
         state.user = data.user;
         const { error: profileError } = await state.client
           .from('profiles')
-          .insert({ id: data.user.id, username })
+          .insert({ id: data.user.id, username, avatar_url: null })
           .select()
           .single();
         if (profileError) throw profileError;
@@ -512,7 +560,7 @@ function showEmptyState() {
   $('contactSettingsButton').hidden = true;
   $('stickerPicker').hidden = true;
   $('stickerToggle').setAttribute('aria-expanded', 'false');
-  $('activeAvatar').textContent = 'C';
+  setAvatarElement($('activeAvatar'), 'C', null);
   $('activeName').textContent = 'Твои сообщения';
   $('activeStatus').textContent = 'Найди собеседника по имени';
   $('groupInviteButton').hidden = true;
@@ -546,7 +594,7 @@ async function loadPeople() {
   if (ids.length) {
     const { data: profiles, error: profilesError } = await state.client
       .from('profiles')
-      .select('id, username')
+      .select('id, username, avatar_url')
       .in('id', ids);
     if (profilesError) {
       showToast(safeErrorMessage(profilesError));
@@ -668,7 +716,7 @@ function renderPeople() {
     button.className = `person-row${state.activePerson && state.activePerson.id === person.id ? ' active' : ''}`;
     const avatar = document.createElement('span');
     avatar.className = 'avatar';
-    avatar.textContent = person.username.slice(0, 1);
+    setAvatarElement(avatar, person.username, person.avatar_url);
     const copy = document.createElement('span');
     copy.className = 'person-copy';
     const name = document.createElement('strong');
@@ -696,7 +744,7 @@ async function searchPerson(event) {
   hint.textContent = 'Ищу…';
   const { data, error } = await state.client
     .from('profiles')
-    .select('id, username')
+    .select('id, username, avatar_url')
     .eq('username', username)
     .neq('id', state.user.id)
     .maybeSingle();
@@ -722,7 +770,7 @@ async function openConversation(person) {
   $('groupInviteButton').hidden = true;
   $('groupManageButton').hidden = true;
   state.people.set(person.id, { ...state.people.get(person.id), ...person });
-  $('activeAvatar').textContent = person.username.slice(0, 1);
+  setAvatarElement($('activeAvatar'), person.username, person.avatar_url);
   $('activeName').textContent = contactLabel(person);
   $('activeStatus').textContent = `Личные сообщения · @${person.username}`;
   $('emptyState').hidden = true;
@@ -757,6 +805,7 @@ async function openGroup(group) {
 function openProfileSettings() {
   if (!state.profile) return;
   $('profileUsernameInput').value = state.profile.username;
+  setAvatarElement($('profileAvatarButton'), state.profile.username, state.profile.avatar_url);
   $('profileSettingsModal').hidden = false;
   $('profileUsernameInput').focus();
 }
@@ -784,7 +833,7 @@ async function saveProfileSettings(event) {
     result = await state.client.from('profiles')
       .update({ username })
       .eq('id', state.user.id)
-      .select('id, username')
+      .select('id, username, avatar_url')
       .single();
   } catch (error) {
     showToast(safeErrorMessage(error));
@@ -1406,6 +1455,7 @@ async function copyGroupInviteLink() {
 
 function bindEvents() {
   renderStickerPicker();
+  $('myAvatarButton').addEventListener('click', openProfileSettings);
   $('authForm').addEventListener('submit', (event) => {
     if (!state.profile && state.user) completeProfile(event);
     else handleAuth(event);
@@ -1415,6 +1465,12 @@ function bindEvents() {
   $('profileSettingsForm').addEventListener('submit', saveProfileSettings);
   $('profileSettingsModal').addEventListener('click', (event) => {
     if (event.target === $('profileSettingsModal')) closeProfileSettings();
+  });
+  $('profileAvatarButton').addEventListener('click', () => $('profileAvatarInput').click());
+  $('profileAvatarInput').addEventListener('change', (event) => {
+    const file = event.currentTarget.files && event.currentTarget.files[0];
+    if (file) uploadProfileAvatar(file);
+    event.currentTarget.value = '';
   });
   $('contactSettingsButton').addEventListener('click', openContactSettings);
   $('closeContactSettingsButton').addEventListener('click', closeContactSettings);

@@ -1,5 +1,5 @@
 // Service Worker Mansik — кэширует оболочку приложения для быстрой загрузки.
-const CACHE = 'mansik-v8';
+const CACHE = 'mansik-v9';
 const ASSETS = ['/', 'index.html', 'style.css', 'app.js', 'icon.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
@@ -22,6 +22,11 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  const pathname = new URL(e.request.url).pathname;
+  if (pathname.startsWith('/pyde/')) {
+    e.respondWith(fetch(e.request, { cache: 'no-store' }).catch(() => new Response('Offline', { status: 503 })));
+    return;
+  }
   // API-запросы не кэшируем
   if (e.request.url.includes('/api/')) return;
 

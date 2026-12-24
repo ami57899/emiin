@@ -71,6 +71,13 @@ function loadSettings() {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) Object.assign(d, JSON.parse(raw));
   } catch (e) {}
+  if (
+    !d.groqModel ||
+    d.groqModel === 'llama-3.3-70b-versatile' ||
+    d.groqModel === 'llama-3.1-8b-instant'
+  ) {
+    d.groqModel = 'openai/gpt-oss-120b';
+  }
   return d;
 }
 function persistSettings() {
@@ -744,12 +751,7 @@ function init() {
   });
 
   if (settings.provider === 'groq') {
-    if (!settings.groqKey) {
-      addHint('Привет! Я ИИ-помощник. Вставь бесплатный Groq API-ключ выше ' +
-              '(<a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>) — и спрашивай о коде.');
-    } else {
-      addHint('Привет! Groq подключён. Спроси о коде или используй кнопки выше.');
-    }
+    addHint('Привет! Groq подключён сервером. Спроси о коде или используй кнопки выше.');
   } else {
     addHint('Привет! Выбран локальный Ollama. Подожди проверку подключения…');
     loadOllamaModels();

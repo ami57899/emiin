@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Pyde Studio — Python IDE с ИИ</title>
   <meta name="description" content="Лёгкая Python-IDE в браузере: редактор, запуск кода через Pyodide и ИИ-помощник на локальной модели Ollama." />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=products1" />
 </head>
 <body>
   <div class="app ai-hidden" id="app">
@@ -19,6 +19,20 @@
       </div>
 
       <div class="topbar-actions">
+        <details class="pyde-products">
+          <summary class="pyde-products-toggle">Наши продукты <span aria-hidden="true">⌄</span></summary>
+          <div class="pyde-products-list">
+            <a href="https://emiin.onrender.com/" target="_blank" rel="noopener noreferrer">
+              <strong>Mansik</strong><span>ИИ-ассистент</span>
+            </a>
+            <a href="https://chatman-iadf.onrender.com/chatman/" target="_blank" rel="noopener noreferrer">
+              <strong>ChatMan</strong><span>Мессенджер</span>
+            </a>
+            <a href="https://emiin.onrender.com/pyde/" aria-current="page">
+              <strong>Pyde Studio</strong><span>Python IDE</span>
+            </a>
+          </div>
+        </details>
         <button id="btn-run" class="btn btn-run" title="Запустить (Ctrl+Enter)">
           <span class="btn-ico">▶</span> Запустить
         </button>
@@ -179,6 +193,6 @@
 
   <!-- Monaco editor loader -->
   <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
-  <script src="app.js?v=c68cf20"></script>
+  <script src="app.js?v=products1"></script>
 </body>
 </html>

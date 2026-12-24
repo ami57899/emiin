@@ -12,11 +12,10 @@ const OLLAMA = 'http://localhost:11434';
 const GROQ = 'https://api.groq.com/openai/v1';
 
 const GROQ_MODELS = [
+  'openai/gpt-oss-120b',
   'llama-3.3-70b-versatile',
-  'llama-3.1-8b-instant',
-  'llama3-8b-8192',
-  'mixtral-8x7b-32768',
-  'gemma2-9b-it',
+  'llama-4-scout-17b-16e-instruct',
+  'llama-4-maverick-17b-128e-instruct',
 ];
 
 const SYSTEM_PROMPT =
@@ -67,7 +66,7 @@ let current = openTabs[0] || null;
 let running = false;
 
 function loadSettings() {
-  const d = { provider: 'groq', groqKey: '', groqModel: 'llama-3.3-70b-versatile', ollamaModel: '' };
+  const d = { provider: 'groq', groqKey: '', groqModel: 'openai/gpt-oss-120b', ollamaModel: '' };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) Object.assign(d, JSON.parse(raw));
@@ -645,7 +644,7 @@ async function sendAI(text, opts = {}) {
   if (isGroq) {
     settings.groqKey = els.groqKey.value.trim();
     settings.groqModel = els.aiModel.value.trim();
-    if (!settings.groqModel) { addHint('Укажи модель, например <code>llama-3.3-70b-versatile</code>.'); return; }
+    if (!settings.groqModel) { addHint('Укажи модель, например <code>openai/gpt-oss-120b</code>.'); return; }
   } else {
     settings.ollamaModel = els.aiModel.value.trim() || 'qwen2.5-coder:7b';
   }

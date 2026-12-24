@@ -133,7 +133,7 @@
           self.postMessage({ type: 'status', text: 'загрузка Pyodide…' });
           importScripts('https://cdn.jsdelivr.net/npm/pyodide@0.26.4/pyodide.js');
           pyodide = await self.loadPyodide({
-            indexURL: 'https://cdn.jsdelivr.net/npm/pyodide@0.26.4/full/'
+            indexURL: 'https://cdn.jsdelivr.net/npm/pyodide@0.26.4/'
           });
           pyodide.setStdout({ batched: (s) => self.postMessage({ type: 'stdout', text: s }) });
           pyodide.setStderr({ batched: (s) => self.postMessage({ type: 'stderr', text: s }) });

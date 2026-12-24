@@ -359,7 +359,7 @@ function handleWorkerMessage(e) {
     case 'input-request': showInput(true); break;
     case 'done':
       running = false; updateRunButtons(); showInput(false);
-      writeConsole('\n— выполнение завершено —\n', 'sys');
+      writeConsole(d.code === 1 ? '\n— выполнение завершено с ошибкой —\n' : '\n— выполнение завершено —\n', d.code === 1 ? 'err' : 'sys');
       setRuntime('Pyodide готов');
       break;
     case 'error':

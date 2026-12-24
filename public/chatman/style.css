@@ -106,6 +106,12 @@ input:focus, textarea:focus { border-color: rgba(144, 169, 255, .72); box-shadow
 .primary-button:disabled, .send-button:disabled { opacity: .55; cursor: wait; }
 .text-button { margin-top: 20px; padding: 8px; border: 0; background: none; color: var(--accent-bright); cursor: pointer; }
 .fine-print { margin: 30px 20px 0; font-size: 11px; line-height: 1.6; }
+.auth-products { margin:20px auto 0; width:min(100%,360px); border:1px solid var(--line); border-radius:12px; text-align:left; overflow:hidden; }
+.auth-products summary { display:flex; align-items:center; justify-content:space-between; min-height:42px; padding:0 12px; color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.08em; list-style:none; cursor:pointer; }
+.auth-products summary::-webkit-details-marker { display:none; }
+.auth-products a { display:flex; align-items:center; justify-content:space-between; padding:10px 12px; border-top:1px solid var(--line); color:var(--text); text-decoration:none; }
+.auth-products a:hover, .auth-products a[aria-current="page"] { background:var(--panel-hover); }
+.auth-products a span { color:var(--muted); font-size:11px; }
 .notice { margin: 0; color: #ffdc9e; font-size: 13px; line-height: 1.5; text-align: left; }
 .notice.error { color: var(--danger); }
 

@@ -802,7 +802,7 @@ async function handleRequest(req, res) {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; media-src 'self' blob: https://*.supabase.co; base-uri 'self'; object-src 'none'; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' blob: https://cdn.jsdelivr.net; script-src-elem 'self' https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://api.groq.com https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net; media-src 'self' blob: https://*.supabase.co; base-uri 'self'; object-src 'none'; frame-ancestors 'none'");
 
   if (req.method === 'GET' && pathname === '/robots.txt') {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -879,6 +879,10 @@ async function handleRequest(req, res) {
 
   if (pathname === '/chatman' || pathname === '/chatman/') {
     return serveStatic(res, '/chatman/index.html');
+  }
+
+  if (pathname === '/pyde' || pathname === '/pyde/') {
+    return serveStatic(res, '/pyde/index.html');
   }
 
   return serveStatic(res, pathname);

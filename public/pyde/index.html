@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pyde Studio — Python IDE с ИИ</title>
+  <meta name="description" content="Лёгкая Python-IDE в браузере: редактор, запуск кода через Pyodide и ИИ-помощник на локальной модели Ollama." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app ai-hidden" id="app">
+
+    <!-- ===== Top bar ===== -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">›_</span>
+        <span class="brand-name">Pyde&nbsp;Studio</span>
+        <span class="brand-tag">Python IDE · ИИ</span>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-run" class="btn btn-run" title="Запустить (Ctrl+Enter)">
+          <span class="btn-ico">▶</span> Запустить
+        </button>
+        <button id="btn-stop" class="btn btn-stop" title="Остановить" disabled>
+          <span class="btn-ico">■</span> Стоп
+        </button>
+        <div class="sep"></div>
+
+        <button id="btn-ai" class="btn btn-ai" title="Панель ИИ-помощника">
+          <span class="btn-ico">✦</span> ИИ
+        </button>
+      </div>
+    </header>
+
+    <!-- ===== File explorer ===== -->
+    <aside class="files" id="files-panel">
+      <div class="panel-head">
+        <span>Файлы</span>
+        <button id="btn-new-file" class="icon-btn" title="Новый файл">+</button>
+      </div>
+      <ul id="file-list" class="file-list"></ul>
+      <div class="files-foot">
+        <span id="pyodide-status" class="status-line">Python: загрузка…</span>
+      </div>
+    </aside>
+
+    <!-- ===== Main area ===== -->
+    <main class="main">
+      <div class="tabs" id="tabs"></div>
+      <div class="editor" id="editor"></div>
+      <div class="console-resizer" id="console-resizer" title="Потяните, чтобы изменить высоту"></div>
+      <section class="console" id="console">
+        <div class="console-head">
+          <span>Консоль</span>
+          <button id="btn-clear-console" class="icon-btn" title="Очистить">⌫</button>
+        </div>
+        <div class="console-body" id="console-body"></div>
+        <form class="console-input" id="console-input-form" hidden>
+          <span class="console-input-prompt">❯</span>
+          <input id="console-input" type="text" autocomplete="off" placeholder="Ввод для input()…" />
+        </form>
+      </section>
+    </main>
+
+    <!-- ===== AI panel ===== -->
+    <aside class="ai" id="ai-panel" hidden>
+      <div class="panel-head">
+        <span>ИИ-помощник</span>
+        <button id="btn-close-ai" class="icon-btn" title="Скрыть панель">×</button>
+      </div>
+
+      <div class="ai-settings">
+        <div class="field">
+          <label for="ai-provider">Движок ИИ</label>
+          <select id="ai-provider">
+            <option value="groq">Groq — облако (быстро)</option>
+            <option value="ollama">Ollama — локально</option>
+          </select>
+        </div>
+        <div class="field" id="groq-key-field">
+          <label for="groq-key">Groq API-ключ</label>
+          <input id="groq-key" type="password" placeholder="gsk_…" autocomplete="off" spellcheck="false" />
+          <span class="hint-note">Если ключ не задан, используется секрет <code>GROQ_API_KEY</code> сервера. Для личного ключа он хранится только в браузере.</span>
+        </div>
+        <div class="field">
+          <label for="ai-model">Модель</label>
+          <input id="ai-model" list="ai-model-list" placeholder="llama-3.3-70b-versatile" autocomplete="off" spellcheck="false" />
+          <datalist id="ai-model-list"></datalist>
+        </div>
+      </div>
+
+      <div class="ai-quick" id="ai-quick">
+        <button class="chip" data-action="explain">Объясни код</button>
+        <button class="chip" data-action="fix">Исправь ошибку</button>
+        <button class="chip" data-action="improve">Улучши код</button>
+        <button class="chip" data-action="tests">Напиши тесты</button>
+      </div>
+
+      <div class="ai-chat" id="ai-chat"></div>
+
+      <form class="ai-input" id="ai-form">
+        <textarea id="ai-text" rows="2" placeholder="Спроси ИИ о коде…"></textarea>
+        <div class="ai-input-row">
+          <label class="ctx-label" title="Отправлять текущий код как контекст">
+            <input type="checkbox" id="ai-ctx" checked /> с кодом
+          </label>
+          <button class="btn btn-send" type="submit">Отправить</button>
+        </div>
+      </form>
+    </aside>
+
+    <!-- ===== Status bar ===== -->
+    <footer class="statusbar">
+      <span id="status-lang">Python</span>
+      <span id="status-file">нет файла</span>
+      <span class="spacer"></span>
+      <span id="status-runtime">Pyodide: не загружен</span>
+    </footer>
+  </div>
+
+  <!-- Worker: Pyodide запускается в фоне, чтобы UI не зависал -->
+  <script type="text/plain" id="pyodide-worker-src">
+    'use strict';
+    let pyodide = null;
+    let stdinBuf = [];
+    let stdinWaiters = [];
+
+    self.onmessage = async (e) => {
+      const msg = e.data;
+      if (msg.type === 'init') {
+        try {
+          self.postMessage({ type: 'status', text: 'загрузка Pyodide…' });
+          importScripts('https://cdn.jsdelivr.net/npm/pyodide@0.26.4/pyodide.js');
+          pyodide = await self.loadPyodide({
+            indexURL: 'https://cdn.jsdelivr.net/npm/pyodide@0.26.4/full/'
+          });
+          pyodide.setStdout({ batched: (s) => self.postMessage({ type: 'stdout', text: s }) });
+          pyodide.setStderr({ batched: (s) => self.postMessage({ type: 'stderr', text: s }) });
+          pyodide.setStdin({ stdin: () => {
+            if (stdinBuf.length) return Promise.resolve(stdinBuf.shift());
+            self.postMessage({ type: 'input-request' });
+            return new Promise((resolve) => stdinWaiters.push(resolve));
+          }});
+          self.postMessage({ type: 'ready' });
+        } catch (err) {
+          self.postMessage({ type: 'error', text: 'Pyodide: ' + (err && err.message ? err.message : err) });
+        }
+      }
+      else if (msg.type === 'run') {
+        try {
+          pyodide.FS.mkdir('/project');
+        } catch (e) { /* уже существует */ }
+        for (const f of msg.files) {
+          try { pyodide.FS.writeFile('/project/' + f.name, f.content); } catch (e) {}
+        }
+        try {
+          await pyodide.runPythonAsync('import sys, os\nsys.path.insert(0, "/project")\nos.chdir("/project")');
+          const entry = msg.files.find((f) => f.name === msg.entry);
+          await pyodide.runPythonAsync(entry ? entry.content : 'print("файл не найден")');
+          self.postMessage({ type: 'done', code: 0 });
+        } catch (err) {
+          // traceback уже выведен в stderr
+          self.postMessage({ type: 'done', code: 1 });
+        }
+      }
+      else if (msg.type === 'stdin') {
+        if (stdinWaiters.length) { stdinWaiters.shift()(msg.value); }
+        else { stdinBuf.push(msg.value); }
+      }
+    };
+  </script>
+
+  <!-- Monaco editor loader -->
+  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

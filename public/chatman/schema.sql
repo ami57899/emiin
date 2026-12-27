@@ -47,6 +47,53 @@ create table if not exists public.group_invites (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.chatman_push_subscriptions (
+  endpoint text primary key check (char_length(endpoint) between 1 and 2048),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  subscription jsonb not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists chatman_push_subscriptions_user_idx
+  on public.chatman_push_subscriptions (user_id);
+
+create table if not exists public.chatman_push_events (
+  message_key text primary key check (char_length(message_key) <= 32),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists chatman_push_events_created_idx
+  on public.chatman_push_events (created_at);
+
+revoke all on table public.chatman_push_subscriptions, public.chatman_push_events
+  from anon, authenticated, public;
+grant select, insert, update, delete on table public.chatman_push_subscriptions to authenticated;
+grant all on table public.chatman_push_subscriptions, public.chatman_push_events to service_role;
+grant select on table public.profiles, public.messages, public.group_members, public.group_messages to service_role;
+alter table public.chatman_push_subscriptions enable row level security;
+alter table public.chatman_push_events enable row level security;
+
+drop policy if exists "Users can read own push subscriptions" on public.chatman_push_subscriptions;
+create policy "Users can read own push subscriptions"
+  on public.chatman_push_subscriptions for select to authenticated
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users can create own push subscriptions" on public.chatman_push_subscriptions;
+create policy "Users can create own push subscriptions"
+  on public.chatman_push_subscriptions for insert to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can update own push subscriptions" on public.chatman_push_subscriptions;
+create policy "Users can update own push subscriptions"
+  on public.chatman_push_subscriptions for update to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can delete own push subscriptions" on public.chatman_push_subscriptions;
+create policy "Users can delete own push subscriptions"
+  on public.chatman_push_subscriptions for delete to authenticated
+  using (auth.uid() = user_id);
+
 alter table public.profiles add column if not exists avatar_url text;
 
 create index if not exists messages_sender_created_idx

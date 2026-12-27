@@ -143,10 +143,14 @@ ChatMan развёртывается отдельным сервисом Render 
 Чтобы включить ChatMan:
 
 1. Создай проект в [Supabase](https://supabase.com/).
-2. Открой **SQL Editor**, выполни содержимое `public/chatman/schema.sql`. Если ChatMan уже настроен, выполни обновлённый файл повторно: он создаст закрытое хранилище вложений и политики доступа.
-3. В настройках Supabase возьми Project URL и публичный `anon`/publishable key. **Не используй `service_role` key.**
-4. Обнови Render Blueprint из `render.yaml`; он добавит сервис `chatman`. В настройках этого сервиса добавь `SUPABASE_URL` и `SUPABASE_ANON_KEY`, затем запусти redeploy.
-5. В Supabase Authentication → URL Configuration укажи адрес ChatMan как Site URL и разреши его для email-подтверждений.
+2. Открой **SQL Editor**, выполни содержимое `public/chatman/schema.sql`. Если ChatMan уже настроен, выполни обновлённый файл повторно: он настроит Storage и закроет таблицы push-подписок от прямого доступа клиентов.
+3. В настройках Supabase возьми Project URL и публичный `anon`/publishable key. Push-сервер проверяет сессию пользователя и не требует `service_role` key.
+4. Создай пару VAPID-ключей командой `npx --yes web-push generate-vapid-keys --json`. Добавь оба ключа и `VAPID_SUBJECT` в секреты Supabase Edge Functions; приватный ключ не помещай в Render, код, браузер или чат.
+5. Разверни функцию `supabase/functions/chatman-push` в Supabase как `chatman-push`; проверь, что для неё включена проверка JWT. В секретах функции задай `CHATMAN_ORIGIN=https://chatman-iadf.onrender.com`.
+6. Обнови Render Blueprint из `render.yaml`. В окружение сервиса `chatman` добавь только `SUPABASE_URL`, `SUPABASE_ANON_KEY` и публичный `VAPID_PUBLIC_KEY`, затем запусти redeploy.
+7. В Supabase Authentication → URL Configuration укажи адрес ChatMan как Site URL и разреши его для email-подтверждений.
+
+После входа открой **Настройки профиля → Push-уведомления** и включи их на каждом устройстве отдельно. На iPhone/iPad сайт нужно сначала добавить на экран «Домой»; уведомления доступны в поддерживающих это браузерах.
 
 Для поисковой индексации сервис ChatMan публикует `/robots.txt` и `/sitemap.xml`. После деплоя добавь адрес сайта в Яндекс Вебмастер и Google Search Console и отправь sitemap на проверку; появление в поиске не мгновенное и не гарантируется. Если адрес сайта изменится, обнови `CHATMAN_PUBLIC_URL`.
 

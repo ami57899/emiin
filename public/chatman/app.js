@@ -57,6 +57,7 @@ const state = {
   selectedMembers: new Map(),
   pendingInvite: null,
   channel: null,
+  pushConfig: null,
   authMode: 'login',
   busy: false,
 };
@@ -369,6 +370,7 @@ async function initialize() {
     showNotice('Не удалось подключиться к серверу ChatMan. Обнови страницу чуть позже.', true);
     return;
   }
+  state.pushConfig = config;
 
   if (!config.supabaseUrl || !config.supabaseAnonKey) {
     showNotice('ChatMan ещё не подключён к базе данных. Сначала настрой Supabase для сайта.', true);
@@ -468,6 +470,9 @@ async function establishSession(user) {
     })
     .subscribe();
 
+  restorePushSubscription().catch((error) => {
+    showToast(`Не удалось восстановить push-подписку: ${safeErrorMessage(error)}`);
+  });
   const joinedGroupId = await consumePendingGroupInvite();
   await Promise.all([loadPeople(), loadGroups()]);
   showEmptyState();
@@ -819,10 +824,198 @@ function openProfileSettings() {
   setAvatarElement($('profileAvatarButton'), state.profile.username, state.profile.avatar_url);
   $('profileSettingsModal').hidden = false;
   $('profileUsernameInput').focus();
+  refreshPushSettings().catch((error) => {
+    $('pushNotificationStatus').textContent = safeErrorMessage(error);
+  });
 }
 
 function closeProfileSettings() {
   $('profileSettingsModal').hidden = true;
+}
+
+function pushSupported() {
+  return Boolean(
+    window.isSecureContext &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window,
+  );
+}
+
+function decodeVapidPublicKey(key) {
+  const base64 = key.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+  return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
+}
+
+async function getPushRegistration() {
+  return navigator.serviceWorker.register('/chatman/sw.js', { scope: '/chatman/' });
+}
+
+async function sendPushRequest(action, payload) {
+  const { data, error } = await state.client.auth.getSession();
+  if (error) throw error;
+  const accessToken = data.session && data.session.access_token;
+  if (!accessToken) throw new Error('Сессия ChatMan завершилась. Войди снова.');
+
+  const response = await fetch(`${state.pushConfig.supabaseUrl.replace(/\/+$/, '')}/functions/v1/chatman-push`, {
+    method: 'POST',
+    headers: {
+      apikey: state.pushConfig.supabaseAnonKey,
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ action, ...payload }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Не удалось настроить push-уведомления.');
+  return result;
+}
+
+async function refreshPushSettings() {
+  const button = $('enablePushButton');
+  const status = $('pushNotificationStatus');
+  if (!pushSupported()) {
+    status.textContent = 'Этот браузер не поддерживает push-уведомления.';
+    button.disabled = true;
+    return;
+  }
+  if (!state.pushConfig?.pushEnabled) {
+    status.textContent = 'Push-уведомления пока не настроены на сервере.';
+    button.disabled = true;
+    return;
+  }
+
+  button.disabled = false;
+  if (Notification.permission === 'denied') {
+    status.textContent = 'Уведомления запрещены в настройках браузера.';
+    button.textContent = 'Разрешить в настройках браузера';
+    button.disabled = true;
+    return;
+  }
+
+  const registration = await getPushRegistration();
+  const subscription = await registration.pushManager.getSubscription();
+  if (subscription && Notification.permission === 'granted') {
+    status.textContent = 'Уведомления включены на этом устройстве.';
+    button.textContent = 'Отключить на этом устройстве';
+  } else {
+    status.textContent = 'Разреши уведомления отдельно на каждом устройстве.';
+    button.textContent = 'Включить уведомления';
+  }
+}
+
+async function restorePushSubscription() {
+  if (!pushSupported() || !state.pushConfig?.pushEnabled || Notification.permission !== 'granted') return;
+  const registration = await getPushRegistration();
+  const subscription = await registration.pushManager.getSubscription();
+  if (subscription) {
+    await sendPushRequest('subscribe', { subscription: subscription.toJSON() });
+  }
+}
+
+async function enablePushNotifications() {
+  const button = $('enablePushButton');
+  const status = $('pushNotificationStatus');
+  if (!pushSupported()) {
+    await refreshPushSettings();
+    return;
+  }
+  if (!state.pushConfig?.pushEnabled) {
+    await refreshPushSettings();
+    showToast('Push-уведомления пока не настроены на сервере.');
+    return;
+  }
+
+  button.disabled = true;
+  try {
+    if (Notification.permission !== 'granted') {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        status.textContent = permission === 'denied'
+          ? 'Уведомления запрещены в настройках браузера.'
+          : 'Чтобы включить уведомления, подтверди запрос браузера.';
+        return;
+      }
+    }
+    const registration = await getPushRegistration();
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: decodeVapidPublicKey(state.pushConfig.vapidPublicKey),
+      });
+    }
+    await sendPushRequest('subscribe', { subscription: subscription.toJSON() });
+    status.textContent = 'Уведомления включены на этом устройстве.';
+    button.textContent = 'Отключить на этом устройстве';
+    showToast('Push-уведомления включены на этом устройстве.');
+  } catch (error) {
+    status.textContent = safeErrorMessage(error);
+    showToast(safeErrorMessage(error));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function disablePushNotifications() {
+  const button = $('enablePushButton');
+  button.disabled = true;
+  try {
+    const registration = await getPushRegistration();
+    const subscription = await registration.pushManager.getSubscription();
+    if (subscription) {
+      await sendPushRequest('unsubscribe', { endpoint: subscription.endpoint });
+      if (!await subscription.unsubscribe()) {
+        throw new Error('Браузер не смог удалить push-подписку с этого устройства.');
+      }
+    }
+    $('pushNotificationStatus').textContent = 'Уведомления отключены на этом устройстве.';
+    button.textContent = 'Включить уведомления';
+    showToast('Push-уведомления отключены на этом устройстве.');
+  } catch (error) {
+    showToast(safeErrorMessage(error));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function removePushSubscriptionBeforeSignOut() {
+  if (!pushSupported() || !state.pushConfig?.pushEnabled || Notification.permission !== 'granted') return;
+  const registration = await navigator.serviceWorker.getRegistration('/chatman/');
+  const subscription = registration && await registration.pushManager.getSubscription();
+  if (subscription) {
+    await sendPushRequest('unsubscribe', { endpoint: subscription.endpoint });
+  }
+}
+
+async function togglePushNotifications() {
+  if (!pushSupported()) {
+    await refreshPushSettings();
+    return;
+  }
+  if (Notification.permission !== 'granted') {
+    await enablePushNotifications();
+    return;
+  }
+  const registration = await getPushRegistration();
+  const subscription = await registration.pushManager.getSubscription();
+  if (subscription) {
+    await disablePushNotifications();
+  } else {
+    await enablePushNotifications();
+  }
+}
+
+function notifyChatMan(type, messageId) {
+  if (!state.pushConfig?.pushEnabled) return;
+  sendPushRequest('send', { type, messageId })
+    .then(({ failed }) => {
+      if (failed) showToast('Сообщение отправлено, но не на все устройства удалось доставить уведомление.');
+    })
+    .catch((error) => {
+      showToast(`Сообщение отправлено, но уведомление не доставлено: ${safeErrorMessage(error)}`);
+    });
 }
 
 async function saveProfileSettings(event) {
@@ -1281,6 +1474,7 @@ async function sendAttachment(file, options = {}) {
     if (state.activePerson && state.activePerson.id === targetPerson.id) appendMessage(result.data);
   }
   showToast(options.kind === 'sticker' ? 'Стикер отправлен.' : 'Вложение отправлено.');
+  notifyChatMan(targetGroup ? 'group' : 'direct', result.data.id);
   return true;
 }
 
@@ -1314,9 +1508,11 @@ async function sendChatBody(body) {
     state.activeGroup.lastMessage = result.data;
     appendGroupMessage(result.data);
     renderGroups();
+    notifyChatMan('group', result.data.id);
   } else {
     appendMessage(result.data);
     handleIncomingMessage(result.data);
+    notifyChatMan('direct', result.data.id);
   }
 }
 
@@ -1600,6 +1796,9 @@ function bindEvents() {
   $('profileSettingsButton').addEventListener('click', openProfileSettings);
   $('closeProfileSettingsButton').addEventListener('click', closeProfileSettings);
   $('profileSettingsForm').addEventListener('submit', saveProfileSettings);
+  $('enablePushButton').addEventListener('click', () => {
+    togglePushNotifications().catch((error) => showToast(safeErrorMessage(error)));
+  });
   $('profileSettingsModal').addEventListener('click', (event) => {
     if (event.target === $('profileSettingsModal')) closeProfileSettings();
   });
@@ -1676,6 +1875,11 @@ function bindEvents() {
     }
   });
   $('signOutButton').addEventListener('click', async () => {
+    try {
+      await removePushSubscriptionBeforeSignOut();
+    } catch (error) {
+      showToast(`Не удалось удалить push-подписку перед выходом: ${safeErrorMessage(error)}`);
+    }
     const { error } = await state.client.auth.signOut();
     if (error) showToast(safeErrorMessage(error));
     else showAuth();

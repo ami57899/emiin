@@ -289,6 +289,10 @@ input:focus, textarea:focus { border-color: rgba(144, 169, 255, .72); box-shadow
 .profile-avatar-setting small { margin-top: 3px; color: var(--muted); }
 .profile-avatar.profile-avatar { width: 64px; height: 64px; border: 0; border-radius: 22px; background-size: cover; background-position: center; cursor: pointer; }
 .brand-mark.profile-avatar { border: 0; background-size: cover; background-position: center; cursor: pointer; }
+.notification-settings { display: grid; gap: 7px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
+.notification-settings strong { color: #d7e2f5; font-size: 12px; }
+.notification-settings small { color: var(--muted); font-size: 11px; line-height: 1.5; }
+.notification-settings .primary-button { min-height: 42px; margin-top: 2px; }
 .dialog-form label, .member-picker > label { display: grid; gap: 7px; color: #d7e2f5; font-size: 12px; font-weight: 600; }
 .dialog-form input { min-height: 42px; border-radius: 10px; font-size: 13px; }
 .dialog-form .search-form { padding: 0; }

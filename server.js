@@ -843,6 +843,8 @@ async function handleRequest(req, res) {
     return sendJson(res, 200, {
       supabaseUrl: process.env.SUPABASE_URL || '',
       supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
+      pushEnabled: Boolean(process.env.VAPID_PUBLIC_KEY),
+      vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
     });
   }
 

@@ -542,3 +542,11 @@ create policy "ChatMan users can update own avatar"
     bucket_id = 'chatman-avatars'
     and (storage.foldername(name))[1] = auth.uid()::text
   );
+
+drop policy if exists "ChatMan users can read own avatar" on storage.objects;
+create policy "ChatMan users can read own avatar"
+  on storage.objects for select to authenticated
+  using (
+    bucket_id = 'chatman-avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );

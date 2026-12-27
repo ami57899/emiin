@@ -112,8 +112,11 @@ function setAuthMode(mode) {
 
 function safeErrorMessage(error) {
   const text = errorText(error);
-  if (/bucket not found|row-level security policy/i.test(text)) {
-    return 'Хранилище вложений не настроено. Выполни обновлённый SQL из public/chatman/schema.sql в Supabase.';
+  if (/bucket not found|bucket does not exist/i.test(text)) {
+    return 'В Supabase не найдено хранилище ChatMan. Проверь buckets в Storage.';
+  }
+  if (/row-level security policy/i.test(text)) {
+    return 'Supabase запретил действие политикой доступа (RLS). Проверь Storage → Policies.';
   }
   if (/relation .* does not exist|schema cache/i.test(text)) {
     return 'Таблицы ChatMan ещё не созданы. Выполни SQL из public/chatman/schema.sql в Supabase SQL Editor.';

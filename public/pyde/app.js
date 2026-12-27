@@ -275,14 +275,38 @@ function disposeModel(name) {
 }
 
 /* ============================== Консоль ============================== */
+let consoleQueue = [];
+let consoleFlushFrame = 0;
+
 function writeConsole(text, cls) {
-  const span = document.createElement('span');
-  span.className = cls || 'out';
-  span.textContent = text;
-  els.consoleBody.appendChild(span);
+  const type = cls || 'out';
+  const previous = consoleQueue[consoleQueue.length - 1];
+  if (previous && previous.cls === type) previous.text += text;
+  else consoleQueue.push({ text, cls: type });
+  if (!consoleFlushFrame) consoleFlushFrame = requestAnimationFrame(flushConsole);
+}
+
+function flushConsole() {
+  consoleFlushFrame = 0;
+  if (!consoleQueue.length) return;
+  const fragment = document.createDocumentFragment();
+  for (const entry of consoleQueue) {
+    const span = document.createElement('span');
+    span.className = entry.cls;
+    span.textContent = entry.text;
+    fragment.appendChild(span);
+  }
+  consoleQueue = [];
+  els.consoleBody.appendChild(fragment);
   els.consoleBody.scrollTop = els.consoleBody.scrollHeight;
 }
-function clearConsole() { els.consoleBody.innerHTML = ''; }
+
+function clearConsole() {
+  if (consoleFlushFrame) cancelAnimationFrame(consoleFlushFrame);
+  consoleFlushFrame = 0;
+  consoleQueue = [];
+  els.consoleBody.replaceChildren();
+}
 
 function showInput(show) {
   els.consoleForm.hidden = !show;
@@ -321,19 +345,34 @@ els.clearConsole.addEventListener('click', clearConsole);
 
 /* ============================== Pyodide (Worker) ============================== */
 let worker = null;
+let workerScriptUrl = null;
 let workerReady = false;
 const readyWaiters = [];
+
+function releaseWorkerScriptUrl() {
+  if (!workerScriptUrl) return;
+  URL.revokeObjectURL(workerScriptUrl);
+  workerScriptUrl = null;
+}
+
+function settleWorkerReady(ready) {
+  workerReady = ready;
+  for (const resolve of readyWaiters.splice(0)) resolve(ready);
+}
 
 function ensureWorker() {
   if (worker) return worker;
   const src = $('pyodide-worker-src').textContent;
-  const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
-  worker = new Worker(url);
+  workerScriptUrl = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  worker = new Worker(workerScriptUrl);
   workerReady = false;
   worker.onmessage = handleWorkerMessage;
   worker.onerror = (e) => {
     writeConsole('Ошибка воркера: ' + (e.message || 'неизвестно') + '\n', 'err');
     setRuntime('Pyodide: ошибка');
+    releaseWorkerScriptUrl();
+    settleWorkerReady(false);
+    worker = null;
     running = false; updateRunButtons();
   };
   worker.postMessage({ type: 'init' });
@@ -348,16 +387,16 @@ function handleWorkerMessage(e) {
       setRuntime('Pyodide: ' + d.text);
       break;
     case 'ready':
-      workerReady = true;
+      releaseWorkerScriptUrl();
+      settleWorkerReady(true);
       els.pyodideStatus.textContent = 'Python: готов ✓';
       setRuntime('Pyodide готов');
-      readyWaiters.forEach((r) => r());
-      readyWaiters.length = 0;
       break;
     case 'stdout': writeConsole(d.text, 'out'); break;
     case 'stderr': writeConsole(d.text, 'err'); break;
     case 'input-request': showInput(true); break;
     case 'done':
+      flushConsole();
       running = false; updateRunButtons(); showInput(false);
       writeConsole(d.code === 1 ? '\n— выполнение завершено с ошибкой —\n' : '\n— выполнение завершено —\n', d.code === 1 ? 'err' : 'sys');
       setRuntime('Pyodide готов');
@@ -365,6 +404,10 @@ function handleWorkerMessage(e) {
     case 'error':
       writeConsole(d.text + '\n', 'err');
       els.pyodideStatus.textContent = 'Python: ошибка';
+      releaseWorkerScriptUrl();
+      if (worker) worker.terminate();
+      worker = null;
+      settleWorkerReady(false);
       running = false; updateRunButtons();
       break;
   }
@@ -378,12 +421,21 @@ async function runCurrent() {
   clearConsole();
   writeConsole('▶ ' + f.name + '\n', 'sys');
   const w = ensureWorker();
-  if (!workerReady) await new Promise((r) => readyWaiters.push(r));
+  if (!workerReady) {
+    const ready = await new Promise((resolve) => readyWaiters.push(resolve));
+    if (!ready || worker !== w || !running) {
+      running = false;
+      updateRunButtons();
+      return;
+    }
+  }
   w.postMessage({ type: 'run', files: files.map((x) => ({ name: x.name, content: x.content })), entry: f.name });
 }
 
 function stopRun() {
   if (worker) { worker.terminate(); worker = null; workerReady = false; }
+  releaseWorkerScriptUrl();
+  settleWorkerReady(false);
   running = false; updateRunButtons(); showInput(false);
   writeConsole('\n■ выполнение остановлено\n', 'sys');
   setRuntime('Pyodide: остановлен');
@@ -744,6 +796,12 @@ function init() {
   updateRunButtons();
   updateStatus();
   applyProviderUI();
+
+  const warmPyodide = () => {
+    if (!worker && !workerReady) ensureWorker();
+  };
+  if ('requestIdleCallback' in window) requestIdleCallback(warmPyodide, { timeout: 1200 });
+  else setTimeout(warmPyodide, 0);
 
   require.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs' } });
   require(['vs/editor/editor.main'], () => {

@@ -96,6 +96,7 @@ function setBusy(isBusy) {
   $('sendButton').disabled = isBusy;
   $('attachmentButton').disabled = isBusy;
   $('stickerToggle').disabled = isBusy;
+  $('createStickerSendButton').disabled = isBusy;
 }
 
 function setAuthMode(mode) {
@@ -145,30 +146,31 @@ async function uploadProfileAvatar(file) {
     return;
   }
   setBusy(true);
-  const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
-  const path = `${state.user.id}/avatar.${extension}`;
-  const { error: uploadError } = await state.client.storage
-    .from('chatman-avatars')
-    .upload(path, file, { upsert: true, contentType: file.type, cacheControl: '3600' });
-  if (uploadError) {
+  try {
+    const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const path = `${state.user.id}/avatar.${extension}`;
+    const { error: uploadError } = await state.client.storage
+      .from('chatman-avatars')
+      .upload(path, file, { upsert: true, contentType: file.type, cacheControl: '3600' });
+    if (uploadError) throw uploadError;
+    const { data } = state.client.storage.from('chatman-avatars').getPublicUrl(path);
+    if (!data?.publicUrl) throw new Error('Не удалось получить ссылку на аватар.');
+    const avatarUrl = new URL(data.publicUrl);
+    avatarUrl.searchParams.set('v', String(Date.now()));
+    const { error: updateError } = await state.client
+      .from('profiles')
+      .update({ avatar_url: avatarUrl.toString() })
+      .eq('id', state.user.id);
+    if (updateError) throw updateError;
+    state.profile = { ...state.profile, avatar_url: avatarUrl.toString() };
+    setAvatarElement($('myAvatarButton'), state.profile.username, state.profile.avatar_url);
+    setAvatarElement($('profileAvatarButton'), state.profile.username, state.profile.avatar_url);
+    showToast('Аватар обновлён.');
+  } catch (error) {
+    showToast(safeErrorMessage(error));
+  } finally {
     setBusy(false);
-    showToast(safeErrorMessage(uploadError));
-    return;
   }
-  const { data } = state.client.storage.from('chatman-avatars').getPublicUrl(path);
-  const { error: updateError } = await state.client
-    .from('profiles')
-    .update({ avatar_url: data.publicUrl })
-    .eq('id', state.user.id);
-  setBusy(false);
-  if (updateError) {
-    showToast(safeErrorMessage(updateError));
-    return;
-  }
-  state.profile = { ...state.profile, avatar_url: data.publicUrl };
-  setAvatarElement($('myAvatarButton'), state.profile.username, data.publicUrl);
-  setAvatarElement($('profileAvatarButton'), state.profile.username, data.publicUrl);
-  showToast('Аватар обновлён.');
 }
 
 function contactSettingsKey() {
@@ -232,6 +234,10 @@ function attachmentFromBody(body) {
       || !Number.isSafeInteger(attachment.size)
       || attachment.size < 1
       || attachment.size > MAX_ATTACHMENT_BYTES
+      || (attachment.kind !== undefined && attachment.kind !== 'sticker')
+      || (attachment.kind === 'sticker' && (
+        typeof attachment.altText !== 'string' || !attachment.altText || attachment.altText.length > 40
+      ))
     ) return null;
     return attachment;
   } catch {
@@ -244,6 +250,7 @@ function messagePreview(body) {
   if (sticker) return `Стикер ${sticker.emoji}`;
   const attachment = attachmentFromBody(body);
   if (!attachment) return body;
+  if (attachment.kind === 'sticker') return `Стикер: ${attachment.altText}`;
   if (attachment.mimeType.startsWith('image/')) return `Фото: ${attachment.name}`;
   if (attachment.mimeType.startsWith('video/')) return `Видео: ${attachment.name}`;
   return `Документ: ${attachment.name}`;
@@ -252,6 +259,7 @@ function messagePreview(body) {
 function appendMessageBody(bubble, body) {
   const attachment = attachmentFromBody(body);
   if (attachment) {
+    if (attachment.kind === 'sticker') bubble.classList.add('sticker-bubble');
     appendAttachmentBody(bubble, attachment);
     return;
   }
@@ -281,8 +289,8 @@ function appendAttachmentBody(bubble, attachment) {
   let link;
   if (isImage) {
     media = document.createElement('img');
-    media.className = 'attachment-preview';
-    media.alt = attachment.name;
+    media.className = `attachment-preview${attachment.kind === 'sticker' ? ' sticker-preview' : ''}`;
+    media.alt = attachment.kind === 'sticker' ? attachment.altText : attachment.name;
     media.loading = 'lazy';
     card.append(media);
   } else if (isVideo) {
@@ -915,6 +923,126 @@ function renderStickerPicker() {
     button.addEventListener('click', () => sendSticker(sticker.id));
     picker.append(button);
   }
+  const createButton = document.createElement('button');
+  createButton.type = 'button';
+  createButton.className = 'sticker-create-option';
+  createButton.textContent = '＋ Создать свой стикер';
+  createButton.addEventListener('click', openStickerEditor);
+  picker.append(createButton);
+}
+
+let stickerArtwork = null;
+let stickerArtworkUrl = null;
+
+function drawStickerPreview() {
+  const canvas = $('stickerCanvas');
+  const context = canvas.getContext('2d');
+  const background = $('stickerBackground').value;
+  const foreground = $('stickerTextColor').value;
+  const text = $('stickerText').value.trim() || 'Стикер';
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = background;
+  context.beginPath();
+  context.arc(256, 256, 230, 0, Math.PI * 2);
+  context.fill();
+  context.strokeStyle = 'rgba(255,255,255,.35)';
+  context.lineWidth = 12;
+  context.stroke();
+  if (stickerArtwork) {
+    context.save();
+    context.beginPath();
+    context.arc(256, 256, 190, 0, Math.PI * 2);
+    context.clip();
+    const scale = Math.max(380 / stickerArtwork.width, 380 / stickerArtwork.height);
+    const width = stickerArtwork.width * scale;
+    const height = stickerArtwork.height * scale;
+    context.drawImage(stickerArtwork, 256 - width / 2, 256 - height / 2, width, height);
+    context.restore();
+  }
+  context.fillStyle = foreground;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.font = '800 92px system-ui, sans-serif';
+  const chars = [...text];
+  const shortened = chars.length > 8 ? chars.slice(0, 8).join('') + '…' : text;
+  context.lineWidth = 10;
+  context.strokeStyle = background;
+  context.strokeText(shortened, 256, 256, 410);
+  context.fillText(shortened, 256, 256, 410);
+}
+
+function loadStickerArtwork(file) {
+  if (!file) return;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    showToast('Для стикера выбери PNG, JPG или WebP.');
+    $('stickerImageInput').value = '';
+    return;
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    showToast('Картинка для стикера должна быть меньше 2 МБ.');
+    $('stickerImageInput').value = '';
+    return;
+  }
+  if (stickerArtworkUrl) URL.revokeObjectURL(stickerArtworkUrl);
+  stickerArtwork = null;
+  stickerArtworkUrl = URL.createObjectURL(file);
+  const image = new Image();
+  image.onload = () => {
+    if (image.src !== stickerArtworkUrl) return;
+    stickerArtwork = image;
+    drawStickerPreview();
+  };
+  image.onerror = () => {
+    if (image.src === stickerArtworkUrl) {
+      URL.revokeObjectURL(stickerArtworkUrl);
+      stickerArtworkUrl = null;
+      stickerArtwork = null;
+      $('stickerImageInput').value = '';
+      drawStickerPreview();
+      showToast('Не удалось открыть эту картинку.');
+    }
+  };
+  image.src = stickerArtworkUrl;
+}
+
+function clearStickerArtwork() {
+  if (stickerArtworkUrl) URL.revokeObjectURL(stickerArtworkUrl);
+  stickerArtwork = null;
+  stickerArtworkUrl = null;
+  $('stickerImageInput').value = '';
+}
+
+function openStickerEditor() {
+  $('stickerPicker').hidden = true;
+  $('stickerToggle').setAttribute('aria-expanded', 'false');
+  $('stickerEditorModal').hidden = false;
+  drawStickerPreview();
+  $('stickerText').focus();
+}
+
+function closeStickerEditor() {
+  $('stickerEditorModal').hidden = true;
+  clearStickerArtwork();
+}
+
+async function sendCustomSticker(event) {
+  event.preventDefault();
+  if ((!state.activePerson && !state.activeGroup) || state.busy) return;
+  if (stickerArtworkUrl && !stickerArtwork) {
+    showToast('Подожди, пока картинка загрузится.');
+    return;
+  }
+  const altText = $('stickerText').value.trim().slice(0, 40) || 'Стикер';
+  drawStickerPreview();
+  try {
+    const blob = await new Promise((resolve) => $('stickerCanvas').toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('Не удалось создать стикер.');
+    const file = new File([blob], 'sticker.png', { type: 'image/png' });
+    const sent = await sendAttachment(file, { kind: 'sticker', altText });
+    if (sent) closeStickerEditor();
+  } catch (error) {
+    showToast(safeErrorMessage(error));
+  }
 }
 
 async function loadConversation() {
@@ -1061,21 +1189,21 @@ async function sendSticker(stickerId) {
   await sendChatBody(`sticker:${stickerId}`);
 }
 
-async function sendAttachment(file) {
-  if ((!state.activePerson && !state.activeGroup) || state.busy) return;
+async function sendAttachment(file, options = {}) {
+  if ((!state.activePerson && !state.activeGroup) || state.busy) return false;
   const extension = `.${file.name.split('.').pop().toLowerCase()}`;
   const mimeType = ATTACHMENT_MIME_BY_EXTENSION.get(extension);
   if (!mimeType) {
     showToast('Этот тип файла не поддерживается. Выбери фото, видео или документ.');
-    return;
+    return false;
   }
   if (file.size < 1 || file.size > MAX_ATTACHMENT_BYTES) {
     showToast('Размер файла должен быть не больше 25 МБ.');
-    return;
+    return false;
   }
   if (file.name.length > 180) {
     showToast('Имя файла слишком длинное. Переименуй его и попробуй снова.');
-    return;
+    return false;
   }
 
   const targetGroup = state.activeGroup;
@@ -1083,12 +1211,17 @@ async function sendAttachment(file) {
   const path = targetGroup
     ? `g/${targetGroup.id}/${state.user.id}/${crypto.randomUUID()}`
     : `d/${state.user.id}/${targetPerson.id}/${crypto.randomUUID()}`;
-  const body = `attachment:${JSON.stringify({
+  const attachment = {
     path,
     name: file.name,
     mimeType,
     size: file.size,
-  })}`;
+  };
+  if (options.kind === 'sticker') {
+    attachment.kind = 'sticker';
+    attachment.altText = options.altText;
+  }
+  const body = `attachment:${JSON.stringify(attachment)}`;
 
   setBusy(true);
   let uploadedPath = null;
@@ -1114,7 +1247,7 @@ async function sendAttachment(file) {
     showToast(uploadedPath
       ? `Файл загружен, но отправка сообщения не подтверждена: ${safeErrorMessage(error)}`
       : safeErrorMessage(error));
-    return;
+    return false;
   } finally {
     setBusy(false);
   }
@@ -1130,7 +1263,7 @@ async function sendAttachment(file) {
     showToast(cleanupError
       ? `${safeErrorMessage(result.error)} Не удалось удалить загруженный файл: ${safeErrorMessage(cleanupError)}`
       : safeErrorMessage(result.error));
-    return;
+    return false;
   }
 
   if (targetGroup) {
@@ -1144,7 +1277,8 @@ async function sendAttachment(file) {
     renderPeople();
     if (state.activePerson && state.activePerson.id === targetPerson.id) appendMessage(result.data);
   }
-  showToast('Вложение отправлено.');
+  showToast(options.kind === 'sticker' ? 'Стикер отправлен.' : 'Вложение отправлено.');
+  return true;
 }
 
 async function sendChatBody(body) {
@@ -1478,6 +1612,17 @@ function bindEvents() {
   $('contactSettingsModal').addEventListener('click', (event) => {
     if (event.target === $('contactSettingsModal')) closeContactSettings();
   });
+  $('closeStickerEditorButton').addEventListener('click', closeStickerEditor);
+  $('stickerEditorModal').addEventListener('click', (event) => {
+    if (event.target === $('stickerEditorModal')) closeStickerEditor();
+  });
+  $('stickerEditorForm').addEventListener('submit', sendCustomSticker);
+  $('stickerImageInput').addEventListener('change', (event) => {
+    loadStickerArtwork(event.currentTarget.files && event.currentTarget.files[0]);
+  });
+  $('stickerText').addEventListener('input', drawStickerPreview);
+  $('stickerBackground').addEventListener('input', drawStickerPreview);
+  $('stickerTextColor').addEventListener('input', drawStickerPreview);
   $('stickerToggle').addEventListener('click', toggleStickerPicker);
   $('attachmentButton').addEventListener('click', () => $('attachmentInput').click());
   $('attachmentInput').addEventListener('change', (event) => {
@@ -1522,6 +1667,7 @@ function bindEvents() {
       closeManageGroup();
       closeProfileSettings();
       closeContactSettings();
+      closeStickerEditor();
       $('stickerPicker').hidden = true;
       $('stickerToggle').setAttribute('aria-expanded', 'false');
     }

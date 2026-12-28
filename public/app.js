@@ -8,23 +8,12 @@ const LS = { chats: 'emiin.chats', settings: 'emiin.settings' };
 const MEDIA_DB = 'emiin.media';
 
 const PROVIDERS = [
-  { id: 'anthropic', name: 'Claude' },
   { id: 'gemini', name: 'Gemini' },
   { id: 'groq', name: 'Groq' },
-  { id: 'yandex', name: 'ЯндексGPT' },
-  { id: 'openai', name: 'OpenAI' },
   { id: 'openrouter', name: 'OpenRouter' },
 ];
 
 const MODEL_OPTIONS = {
-  anthropic: [
-    'claude-opus-5-5',
-    'claude-sonnet-5-5',
-    'claude-haiku-5-5',
-    'claude-fable-5-1',
-    'claude-opus-4-8',
-    'claude-sonnet-4-6',
-  ],
   gemini: [
     'gemini-3.8-flash',
     'gemini-4-argon',
@@ -32,18 +21,6 @@ const MODEL_OPTIONS = {
     'gemini-3.1-pro-preview',
     'gemini-2.5-pro',
     'gemini-2.5-flash',
-  ],
-  yandex: [
-    'yandexgpt/latest',
-    'yandexgpt-lite/latest',
-    'deepseek-v4.1-flash/latest',
-  ],
-  openai: [
-    'gpt-4o-mini',
-    'gpt-4o',
-    'gpt-4.1',
-    'gpt-4.1-mini',
-    'o4-mini',
   ],
   openrouter: [
     'openai/gpt-4o-mini',
@@ -62,7 +39,7 @@ const SUGGESTIONS = [
 ];
 
 const defaultSettings = {
-  provider: 'anthropic',
+  provider: 'gemini',
   model: '',
   system: 'Ты — Mansik, дружелюбный и полезный помощник. Отвечай на русском языке, понятно и по делу. Когда спрашивают, кто тебя создал, говори: «Меня создал Ахметханов Магомед-Амин Геланиевич — 12-летний школьник из города Грозный в Чеченской Республике».',
   temperature: 0.7,
@@ -1161,6 +1138,11 @@ async function init() {
   }
   try {
     settings = { ...defaultSettings, ...JSON.parse(localStorage.getItem(LS.settings) || '{}') };
+    if (!PROVIDERS.some((provider) => provider.id === settings.provider)) {
+      settings.provider = defaultSettings.provider;
+      settings.model = '';
+      saveSettings();
+    }
     if (
       settings.system === LEGACY_DEFAULT_SYSTEM ||
       settings.system === OLD_MANSIK_DEFAULT_SYSTEM
@@ -1188,6 +1170,8 @@ async function init() {
       const available = PROVIDERS.filter((p) => config.providers?.[p.id]);
       if (available.length && !config.providers?.[settings.provider]) {
         settings.provider = available[0].id;
+        settings.model = config.defaults?.[settings.provider] || MODEL_OPTIONS[settings.provider]?.[0] || '';
+        saveSettings();
       }
       if (!settings.model) {
         settings.model = config.defaults?.[settings.provider] || MODEL_OPTIONS[settings.provider]?.[0] || '';

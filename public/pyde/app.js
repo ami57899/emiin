@@ -46,7 +46,8 @@ const $ = (id) => document.getElementById(id);
 const els = {
   app: $('app'),
   run: $('btn-run'), stop: $('btn-stop'), aiToggle: $('btn-ai'),
-  newFile: $('btn-new-file'), clearConsole: $('btn-clear-console'),
+  newFile: $('btn-new-file'), openFile: $('btn-open-file'), saveFile: $('btn-save-file'),
+  fileInput: $('py-file-input'), clearConsole: $('btn-clear-console'),
   closeAi: $('btn-close-ai'),
   fileList: $('file-list'), pyodideStatus: $('pyodide-status'),
   tabs: $('tabs'), editor: $('editor'),
@@ -64,6 +65,7 @@ let files = loadFiles();
 let openTabs = files.length ? [files[0].name] : [];
 let current = openTabs[0] || null;
 let running = false;
+const fileHandles = new Map();
 
 function loadSettings() {
   const d = { provider: 'groq', groqKey: '', groqModel: 'openai/gpt-oss-120b', ollamaModel: '' };
@@ -101,6 +103,118 @@ function persistFiles() {
 }
 function fileByName(name) { return files.find((f) => f.name === name); }
 function currentFile() { return current ? fileByName(current) : null; }
+
+async function importPythonFile(file, handle) {
+  if (!/\.py$/i.test(file.name)) {
+    alert('Можно открыть только файлы Python с расширением .py.');
+    return;
+  }
+
+  const content = await file.text();
+  const existing = fileByName(file.name);
+  if (existing && !confirm('Файл «' + file.name + '» уже есть в проекте. Заменить его содержимое?')) {
+    return;
+  }
+
+  if (existing) {
+    existing.content = content;
+    const model = models.get(file.name);
+    if (model) model.setValue(content);
+  } else {
+    files.push({ name: file.name, content });
+  }
+
+  if (handle) fileHandles.set(file.name, handle);
+  else fileHandles.delete(file.name);
+  persistFiles();
+  renderFileList();
+  openFile(file.name);
+  writeConsole('Открыт файл ' + file.name + '\n', 'sys');
+}
+
+async function openPythonFiles() {
+  if (typeof window.showOpenFilePicker !== 'function') {
+    els.fileInput.click();
+    return;
+  }
+
+  let handles;
+  try {
+    handles = await window.showOpenFilePicker({
+      multiple: true,
+      types: [{ description: 'Файлы Python', accept: { 'text/x-python': ['.py'] } }],
+      excludeAcceptAllOption: true,
+    });
+  } catch (error) {
+    if (error.name !== 'AbortError') alert('Не удалось открыть файл: ' + error.message);
+    return;
+  }
+
+  for (const handle of handles) {
+    try {
+      await importPythonFile(await handle.getFile(), handle);
+    } catch (error) {
+      alert('Не удалось прочитать файл «' + handle.name + '»: ' + error.message);
+    }
+  }
+}
+
+async function writePythonFile(handle, content) {
+  const writable = await handle.createWritable();
+  await writable.write(content);
+  await writable.close();
+}
+
+function downloadPythonFile(file) {
+  const url = URL.createObjectURL(new Blob([file.content], { type: 'text/x-python;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function saveCurrentFile() {
+  const file = currentFile();
+  if (!file) {
+    alert('Сначала открой файл Python.');
+    return;
+  }
+
+  try {
+    let handle = fileHandles.get(file.name);
+    if (handle) {
+      let permission = handle.queryPermission
+        ? await handle.queryPermission({ mode: 'readwrite' })
+        : 'granted';
+      if (permission !== 'granted' && handle.requestPermission) {
+        permission = await handle.requestPermission({ mode: 'readwrite' });
+      }
+      if (permission === 'granted') {
+        await writePythonFile(handle, file.content);
+        writeConsole('Сохранён файл ' + file.name + '\n', 'sys');
+        return;
+      }
+    }
+
+    if (typeof window.showSaveFilePicker === 'function') {
+      handle = await window.showSaveFilePicker({
+        suggestedName: file.name,
+        types: [{ description: 'Файлы Python', accept: { 'text/x-python': ['.py'] } }],
+        excludeAcceptAllOption: true,
+      });
+      await writePythonFile(handle, file.content);
+      fileHandles.set(file.name, handle);
+    } else {
+      downloadPythonFile(file);
+    }
+    writeConsole('Сохранён файл ' + file.name + '\n', 'sys');
+  } catch (error) {
+    if (error.name !== 'AbortError') alert('Не удалось сохранить файл: ' + error.message);
+  }
+}
 
 function renderFileList() {
   els.fileList.innerHTML = '';
@@ -322,6 +436,19 @@ els.consoleForm.addEventListener('submit', (e) => {
 });
 
 els.clearConsole.addEventListener('click', clearConsole);
+els.openFile.addEventListener('click', openPythonFiles);
+els.saveFile.addEventListener('click', saveCurrentFile);
+els.fileInput.addEventListener('change', async () => {
+  const selectedFiles = Array.from(els.fileInput.files || []);
+  els.fileInput.value = '';
+  for (const file of selectedFiles) {
+    try {
+      await importPythonFile(file);
+    } catch (error) {
+      alert('Не удалось прочитать файл «' + file.name + '»: ' + error.message);
+    }
+  }
+});
 
 /* Изменение высоты консоли перетаскиванием */
 (function () {

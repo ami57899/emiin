@@ -51,8 +51,13 @@
     <aside class="files" id="files-panel">
       <div class="panel-head">
         <span>Файлы</span>
-        <button id="btn-new-file" class="icon-btn" title="Новый файл">+</button>
+        <div class="file-actions">
+          <button id="btn-open-file" class="icon-btn" title="Открыть Python-файл" aria-label="Открыть Python-файл">↥</button>
+          <button id="btn-save-file" class="icon-btn" title="Сохранить текущий файл" aria-label="Сохранить текущий файл">▣</button>
+          <button id="btn-new-file" class="icon-btn" title="Новый файл" aria-label="Новый файл">+</button>
+        </div>
       </div>
+      <input id="py-file-input" type="file" accept=".py,text/x-python" multiple hidden />
       <ul id="file-list" class="file-list"></ul>
       <div class="files-foot">
         <span id="pyodide-status" class="status-line">Python: загрузка…</span>

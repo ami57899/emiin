@@ -183,6 +183,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; }
   border-bottom: 1px solid var(--border);
 }
 .file-actions { display: flex; align-items: center; gap: 2px; }
+.file-action-label { font-size: 11px; padding: 3px 4px; white-space: nowrap; }
 .file-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
 .file-list li {
   display: flex;

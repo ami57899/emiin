@@ -12,6 +12,7 @@ create table if not exists public.messages (
   recipient_id uuid not null references public.profiles (id) on delete cascade,
   body text not null check (char_length(body) between 1 and 2000),
   created_at timestamptz not null default now(),
+  updated_at timestamptz,
   constraint messages_no_self_chat check (sender_id <> recipient_id)
 );
 
@@ -35,7 +36,8 @@ create table if not exists public.group_messages (
   group_id uuid not null references public.chat_groups (id) on delete cascade,
   sender_id uuid not null references public.profiles (id) on delete cascade,
   body text not null check (char_length(body) between 1 and 2000),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz
 );
 
 create table if not exists public.group_invites (
@@ -95,6 +97,8 @@ create policy "Users can delete own push subscriptions"
   using (auth.uid() = user_id);
 
 alter table public.profiles add column if not exists avatar_url text;
+alter table public.messages add column if not exists updated_at timestamptz;
+alter table public.group_messages add column if not exists updated_at timestamptz;
 
 create index if not exists messages_sender_created_idx
   on public.messages (sender_id, created_at desc);
@@ -107,10 +111,10 @@ revoke all on table public.chat_groups, public.group_members, public.group_messa
   from anon, authenticated, public;
 revoke all on sequence public.group_messages_id_seq from anon, authenticated, public;
 grant select, insert, update on public.profiles to authenticated;
-grant select, insert on public.messages to authenticated;
+grant select, insert, update, delete on public.messages to authenticated;
 grant usage, select on sequence public.messages_id_seq to authenticated;
 grant select on public.chat_groups, public.group_members to authenticated;
-grant select, insert on public.group_messages to authenticated;
+grant select, insert, update, delete on public.group_messages to authenticated;
 grant usage, select on sequence public.group_messages_id_seq to authenticated;
 
 alter table public.profiles enable row level security;
@@ -154,6 +158,20 @@ create policy "Users can send messages as themselves"
     )
   );
 
+drop policy if exists "Users can update own messages" on public.messages;
+create policy "Users can update own messages"
+  on public.messages for update to authenticated
+  using (auth.uid() = sender_id)
+  with check (
+    auth.uid() = sender_id
+    and char_length(btrim(body)) between 1 and 2000
+  );
+
+drop policy if exists "Users can delete own messages" on public.messages;
+create policy "Users can delete own messages"
+  on public.messages for delete to authenticated
+  using (auth.uid() = sender_id);
+
 create or replace function public.is_chat_group_member(p_group_id uuid)
 returns boolean
 language sql
@@ -195,6 +213,20 @@ create policy "Members can send group messages as themselves"
     and char_length(btrim(body)) between 1 and 2000
     and public.is_chat_group_member(group_id)
   );
+
+drop policy if exists "Users can update own group messages" on public.group_messages;
+create policy "Users can update own group messages"
+  on public.group_messages for update to authenticated
+  using (auth.uid() = sender_id)
+  with check (
+    auth.uid() = sender_id
+    and char_length(btrim(body)) between 1 and 2000
+  );
+
+drop policy if exists "Users can delete own group messages" on public.group_messages;
+create policy "Users can delete own group messages"
+  on public.group_messages for delete to authenticated
+  using (auth.uid() = sender_id);
 
 create extension if not exists pgcrypto with schema extensions;
 
@@ -440,6 +472,9 @@ grant execute on function public.remove_chat_group_member(uuid, uuid) to authent
 grant execute on function public.leave_chat_group(uuid) to authenticated;
 grant execute on function public.create_chat_group_invite(uuid) to authenticated;
 grant execute on function public.join_chat_group_invite(text) to authenticated;
+
+alter table public.messages replica identity full;
+alter table public.group_messages replica identity full;
 
 do $$
 begin

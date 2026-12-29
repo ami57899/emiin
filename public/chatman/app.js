@@ -22,6 +22,7 @@ const STICKERS = [
 const STICKER_BY_ID = new Map(STICKERS.map((sticker) => [sticker.id, sticker]));
 const ATTACHMENT_BUCKET = 'chatman-attachments';
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+const CHATMAN_SETTINGS_KEY = 'chatman.settings.v1';
 const ATTACHMENT_MIME_BY_EXTENSION = new Map([
   ['.jpg', 'image/jpeg'],
   ['.jpeg', 'image/jpeg'],
@@ -58,9 +59,41 @@ const state = {
   pendingInvite: null,
   channel: null,
   pushConfig: null,
+  chatSettings: loadChatSettings(),
+  editingMessage: null,
   authMode: 'login',
   busy: false,
 };
+
+function loadChatSettings() {
+  const defaults = {
+    theme: 'dark',
+    fontSize: 'medium',
+    compact: false,
+    enterToSend: true,
+    sound: true,
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(CHATMAN_SETTINGS_KEY) || '{}');
+    return { ...defaults, ...saved };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveChatSettings() {
+  try {
+    localStorage.setItem(CHATMAN_SETTINGS_KEY, JSON.stringify(state.chatSettings));
+  } catch {
+    showToast('Не удалось сохранить настройки ChatMan.');
+  }
+}
+
+function applyChatSettings() {
+  document.documentElement.dataset.chatTheme = state.chatSettings.theme;
+  document.documentElement.dataset.chatFont = state.chatSettings.fontSize;
+  document.documentElement.dataset.chatCompact = state.chatSettings.compact ? 'true' : 'false';
+}
 
 function showNotice(message, error) {
   const notice = $('authNotice');
@@ -353,6 +386,7 @@ async function loadAttachmentContent(attachment, media, link, status) {
 }
 
 async function initialize() {
+  applyChatSettings();
   const pageUrl = new URL(window.location.href);
   const inviteToken = pageUrl.searchParams.get('invite');
   if (inviteToken && /^[a-f0-9]{64}$/.test(inviteToken)) {
@@ -465,8 +499,20 @@ async function establishSession(user) {
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
       handleIncomingMessage(payload.new);
     })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, (payload) => {
+      handleUpdatedMessage(payload.new);
+    })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, (payload) => {
+      handleDeletedMessage(payload.old);
+    })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'group_messages' }, (payload) => {
       handleIncomingGroupMessage(payload.new);
+    })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'group_messages' }, (payload) => {
+      handleUpdatedGroupMessage(payload.new);
+    })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'group_messages' }, (payload) => {
+      handleDeletedGroupMessage(payload.old);
     })
     .subscribe();
 
@@ -821,6 +867,11 @@ async function openGroup(group) {
 function openProfileSettings() {
   if (!state.profile) return;
   $('profileUsernameInput').value = state.profile.username;
+  $('chatmanThemeSetting').value = state.chatSettings.theme;
+  $('chatmanFontSetting').value = state.chatSettings.fontSize;
+  $('chatmanCompactSetting').checked = state.chatSettings.compact;
+  $('chatmanEnterSetting').checked = state.chatSettings.enterToSend;
+  $('chatmanSoundSetting').checked = state.chatSettings.sound;
   setAvatarElement($('profileAvatarButton'), state.profile.username, state.profile.avatar_url);
   $('profileSettingsModal').hidden = false;
   $('profileUsernameInput').focus();
@@ -1020,6 +1071,16 @@ function notifyChatMan(type, messageId) {
 
 async function saveProfileSettings(event) {
   event.preventDefault();
+  state.chatSettings = {
+    theme: $('chatmanThemeSetting').value,
+    fontSize: $('chatmanFontSetting').value,
+    compact: $('chatmanCompactSetting').checked,
+    enterToSend: $('chatmanEnterSetting').checked,
+    sound: $('chatmanSoundSetting').checked,
+  };
+  saveChatSettings();
+  applyChatSettings();
+
   const username = $('profileUsernameInput').value.trim().toLowerCase();
   if (!validateUsername(username)) {
     showToast('Имя должно содержать 3–20 латинских букв, цифр или _.');
@@ -1245,10 +1306,10 @@ async function loadConversation() {
   if (!state.activePerson) return;
   const otherId = state.activePerson.id;
   const [sent, received] = await Promise.all([
-    state.client.from('messages').select('id, sender_id, recipient_id, body, created_at')
+    state.client.from('messages').select('id, sender_id, recipient_id, body, created_at, updated_at')
       .eq('sender_id', state.user.id).eq('recipient_id', otherId)
       .order('created_at', { ascending: false }).limit(200),
-    state.client.from('messages').select('id, sender_id, recipient_id, body, created_at')
+    state.client.from('messages').select('id, sender_id, recipient_id, body, created_at, updated_at')
       .eq('sender_id', otherId).eq('recipient_id', state.user.id)
       .order('created_at', { ascending: false }).limit(200),
   ]);
@@ -1266,7 +1327,7 @@ async function loadGroupConversation() {
   if (!state.activeGroup) return;
   const { data, error } = await state.client
     .from('group_messages')
-    .select('id, group_id, sender_id, body, created_at')
+    .select('id, group_id, sender_id, body, created_at, updated_at')
     .eq('group_id', state.activeGroup.id)
     .order('created_at', { ascending: false })
     .limit(200);
@@ -1291,6 +1352,90 @@ function renderGroupMessages(messages) {
   list.scrollTop = list.scrollHeight;
 }
 
+function appendMessageActions(bubble, message, isGroup) {
+  const actions = document.createElement('div');
+  actions.className = 'message-actions';
+
+  const isText = !message.body.startsWith('sticker:') && !attachmentFromBody(message.body);
+  if (isText) {
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'message-action';
+    edit.textContent = 'Изменить';
+    edit.addEventListener('click', () => openEditMessage(message, isGroup));
+    actions.append(edit);
+  }
+
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'message-action danger';
+  remove.textContent = 'Удалить';
+  remove.addEventListener('click', () => deleteMessage(message, isGroup));
+  actions.append(remove);
+  bubble.append(actions);
+}
+
+function openEditMessage(message, isGroup) {
+  state.editingMessage = { message, isGroup };
+  $('editMessageInput').value = message.body;
+  $('editMessageModal').hidden = false;
+  $('editMessageInput').focus();
+  $('editMessageInput').setSelectionRange(message.body.length, message.body.length);
+}
+
+function closeEditMessage() {
+  state.editingMessage = null;
+  $('editMessageModal').hidden = true;
+}
+
+async function submitEditMessage(event) {
+  event.preventDefault();
+  if (!state.editingMessage) return;
+  const body = $('editMessageInput').value.trim();
+  if (!body) {
+    showToast('Сообщение не может быть пустым.');
+    return;
+  }
+  const { message, isGroup } = state.editingMessage;
+  const table = isGroup ? 'group_messages' : 'messages';
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const { error } = await state.client
+      .from(table)
+      .update({ body, updated_at: new Date().toISOString() })
+      .eq('id', message.id)
+      .eq('sender_id', state.user.id);
+    if (error) throw error;
+    closeEditMessage();
+    if (isGroup) await loadGroupConversation();
+    else await loadConversation();
+    showToast('Сообщение изменено.');
+  } catch (error) {
+    showToast(safeErrorMessage(error));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function deleteMessage(message, isGroup) {
+  if (!confirm('Удалить это сообщение?')) return;
+  const table = isGroup ? 'group_messages' : 'messages';
+  try {
+    const { error } = await state.client
+      .from(table)
+      .delete()
+      .eq('id', message.id)
+      .eq('sender_id', state.user.id);
+    if (error) throw error;
+    if (isGroup) await loadGroupConversation();
+    else await loadConversation();
+    showToast('Сообщение удалено.');
+  } catch (error) {
+    showToast(safeErrorMessage(error));
+  }
+}
+
 function appendMessage(message, scroll = true) {
   if (!state.activePerson) return;
   if (message.sender_id !== state.user.id && message.sender_id !== state.activePerson.id) return;
@@ -1303,11 +1448,13 @@ function appendMessage(message, scroll = true) {
   const bubble = document.createElement('div');
   bubble.className = 'message-bubble';
   appendMessageBody(bubble, message.body);
+  if (message.sender_id === state.user.id) appendMessageActions(bubble, message, false);
   const time = document.createElement('time');
   time.className = 'message-time';
   const date = new Date(message.created_at);
   time.dateTime = date.toISOString();
   time.textContent = date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  if (message.updated_at) time.textContent += ' · изменено';
   bubble.append(time);
   row.append(bubble);
   list.append(row);
@@ -1332,15 +1479,38 @@ function appendGroupMessage(message, scroll = true) {
     bubble.append(author);
   }
   appendMessageBody(bubble, message.body);
+  if (message.sender_id === state.user.id) appendMessageActions(bubble, message, true);
   const time = document.createElement('time');
   time.className = 'message-time';
   const date = new Date(message.created_at);
   time.dateTime = date.toISOString();
   time.textContent = date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  if (message.updated_at) time.textContent += ' · изменено';
   bubble.append(time);
   row.append(bubble);
   list.append(row);
   if (scroll) list.scrollTop = list.scrollHeight;
+}
+
+function playIncomingSound() {
+  if (!state.chatSettings.sound) return;
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const context = new AudioContext();
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.frequency.value = 880;
+    gain.gain.setValueAtTime(0.035, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.12);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.12);
+    oscillator.onended = () => context.close();
+  } catch {
+    // Звук не обязателен для работы чата.
+  }
 }
 
 function handleIncomingMessage(message) {
@@ -1355,6 +1525,7 @@ function handleIncomingMessage(message) {
           state.people.set(data.id, { ...data, lastMessage: message });
           renderPeople();
           appendMessage(message);
+          playIncomingSound();
         }
       });
     return;
@@ -1371,6 +1542,31 @@ function handleIncomingGroupMessage(message) {
   group.lastMessage = message;
   renderGroups();
   appendGroupMessage(message);
+  playIncomingSound();
+}
+
+function handleUpdatedMessage(message) {
+  if (!state.activePerson) return;
+  if (message.sender_id !== state.user.id && message.recipient_id !== state.user.id) return;
+  if (state.activePerson.id === message.sender_id || state.activePerson.id === message.recipient_id) {
+    loadConversation();
+  }
+}
+
+function handleDeletedMessage(message) {
+  const row = document.querySelector(`[data-message-id="${CSS.escape(String(message.id))}"]`);
+  if (row) row.remove();
+  loadPeople();
+}
+
+function handleUpdatedGroupMessage(message) {
+  if (state.activeGroup?.id === message.group_id) loadGroupConversation();
+}
+
+function handleDeletedGroupMessage(message) {
+  const row = document.querySelector(`[data-message-id="${CSS.escape(`group-${message.id}`)}"]`);
+  if (row) row.remove();
+  if (state.activeGroup?.id) loadGroups();
 }
 
 async function sendMessage(event) {
@@ -1808,6 +2004,11 @@ function bindEvents() {
     if (file) uploadProfileAvatar(file);
     event.currentTarget.value = '';
   });
+  $('closeEditMessageButton').addEventListener('click', closeEditMessage);
+  $('editMessageModal').addEventListener('click', (event) => {
+    if (event.target === $('editMessageModal')) closeEditMessage();
+  });
+  $('editMessageForm').addEventListener('submit', submitEditMessage);
   $('contactSettingsButton').addEventListener('click', openContactSettings);
   $('closeContactSettingsButton').addEventListener('click', closeContactSettings);
   $('contactSettingsForm').addEventListener('submit', saveContactSettings);
@@ -1870,6 +2071,7 @@ function bindEvents() {
       closeProfileSettings();
       closeContactSettings();
       closeStickerEditor();
+      closeEditMessage();
       $('stickerPicker').hidden = true;
       $('stickerToggle').setAttribute('aria-expanded', 'false');
     }
@@ -1888,6 +2090,13 @@ function bindEvents() {
     const textarea = event.currentTarget;
     textarea.style.height = 'auto';
     textarea.style.height = `${Math.min(textarea.scrollHeight, 130)}px`;
+  });
+  $('messageInput').addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    if (state.chatSettings.enterToSend && !event.shiftKey) {
+      event.preventDefault();
+      if ($('messageInput').value.trim()) $('messageForm').requestSubmit();
+    }
   });
 }
 

@@ -16,6 +16,28 @@
   text-rendering: optimizeLegibility;
 }
 
+:root[data-chat-theme="light"] {
+  color-scheme: light;
+  --page: #edf3f8;
+  --panel: #ffffff;
+  --panel-soft: #eef4f8;
+  --panel-hover: #e4edf4;
+  --line: rgba(55, 82, 112, .16);
+  --text: #172431;
+  --muted: #68798a;
+  --accent: #397fae;
+  --accent-bright: #2474ad;
+  --bubble: #ffffff;
+  --danger: #c94b5d;
+}
+
+:root[data-chat-font="small"] .message-text,
+:root[data-chat-font="small"] .composer textarea { font-size: 12px; }
+:root[data-chat-font="large"] .message-text,
+:root[data-chat-font="large"] .composer textarea { font-size: 15px; }
+:root[data-chat-compact="true"] .message-list { gap: 2px; padding-top: 8px; padding-bottom: 8px; }
+:root[data-chat-compact="true"] .message-bubble { padding-top: 5px; padding-bottom: 4px; }
+
 * { box-sizing: border-box; }
 
 body {
@@ -250,6 +272,10 @@ input:focus, textarea:focus { border-color: rgba(144, 169, 255, .72); box-shadow
 .message-row.mine { justify-content: flex-end; }
 .message-bubble { max-width: min(76%, 620px); padding: 8px 11px 6px; border: 1px solid var(--line); border-radius: 13px 13px 13px 4px; background: var(--bubble); overflow-wrap: anywhere; }
 .message-row.mine .message-bubble { border-color: rgba(164, 183, 255, .14); border-radius: 13px 13px 4px 13px; background: #244b69; }
+.message-actions { display: flex; justify-content: flex-end; gap: 6px; max-height: 28px; margin-top: 5px; opacity: 1; }
+.message-action { min-height: 22px; border: 0; border-radius: 7px; background: rgba(4, 10, 18, .22); color: #dceaff; font-size: 9px; cursor: pointer; }
+.message-action:hover { background: rgba(4, 10, 18, .42); }
+.message-action.danger { color: #ffd1d7; }
 .message-author { display: block; margin-bottom: 3px; color: var(--accent-bright); font-size: 10px; font-weight: 700; }
 .message-text { margin: 0; color: #e8effb; font-size: 13px; line-height: 1.4; white-space: pre-wrap; }
 .message-time { display: block; margin-top: 2px; color: #a4b3cc; font-size: 9px; text-align: right; }
@@ -293,6 +319,12 @@ input:focus, textarea:focus { border-color: rgba(144, 169, 255, .72); box-shadow
 .notification-settings strong { color: #d7e2f5; font-size: 12px; }
 .notification-settings small { color: var(--muted); font-size: 11px; line-height: 1.5; }
 .notification-settings .primary-button { min-height: 42px; margin-top: 2px; }
+.chatman-settings { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
+.chatman-settings strong { color: #d7e2f5; font-size: 12px; }
+.chatman-settings select,
+.chatman-settings textarea,
+#editMessageInput { width: 100%; border: 1px solid var(--line); background: var(--page); color: var(--text); }
+.chatman-settings select { min-height: 40px; border-radius: 9px; padding: 0 10px; }
 .dialog-form label, .member-picker > label { display: grid; gap: 7px; color: #d7e2f5; font-size: 12px; font-weight: 600; }
 .dialog-form input { min-height: 42px; border-radius: 10px; font-size: 13px; }
 .dialog-form .search-form { padding: 0; }

@@ -143,7 +143,6 @@
     'use strict';
     let pyodide = null;
     let stdinBuf = [];
-    let stdinWaiters = [];
 
     self.onmessage = async (e) => {
       const msg = e.data;
@@ -157,9 +156,9 @@
           pyodide.setStdout({ batched: (s) => self.postMessage({ type: 'stdout', text: s }) });
           pyodide.setStderr({ batched: (s) => self.postMessage({ type: 'stderr', text: s }) });
           pyodide.setStdin({ stdin: () => {
-            if (stdinBuf.length) return Promise.resolve(stdinBuf.shift());
+            if (stdinBuf.length) return stdinBuf.shift();
             self.postMessage({ type: 'input-request' });
-            return new Promise((resolve) => stdinWaiters.push(resolve));
+            return '';
           }});
           self.postMessage({ type: 'ready' });
         } catch (err) {
@@ -190,14 +189,13 @@
         }
       }
       else if (msg.type === 'stdin') {
-        if (stdinWaiters.length) { stdinWaiters.shift()(msg.value); }
-        else { stdinBuf.push(msg.value); }
+        stdinBuf.push(msg.value);
       }
     };
   </script>
 
   <!-- Monaco editor loader -->
   <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
-  <script src="app.js?v=files1"></script>
+  <script src="app.js?v=files3"></script>
 </body>
 </html>
